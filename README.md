@@ -6,12 +6,8 @@ miteinander spielen und den Mauszeiger jagen.
 
 ## Das sind Carlos und Floki
 
-| Carlos | Floki |
-| :---: | :---: |
-| ![Pixelkatze Carlos, grau getigert](sampleKAZZ/file.png) | ![Pixelkatze Floki mit schwarzem Fell](sampleKAZZ/file-2.png) |
-| Der grau getigerte Carlos | Der schwarze Floki |
-
-Die Abbildungen zeigen die Figurenentwürfe, keine App-Screenshots.
+Carlos ist grau getigert, Floki hat schwarzes Fell. Die lokalen Bildvorlagen
+werden nicht im Repository veröffentlicht.
 
 ## Voraussetzungen und Start
 
