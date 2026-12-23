@@ -2,149 +2,60 @@ import AppKit
 import CatCore
 import ServiceManagement
 
-private let pixelRows = [
-    "........................",
-    "....OO............OO....",
-    "...OaaO..........OaaO...",
-    "...OaaaOO......OOaaaO...",
-    "...OaaaaaOOOOOOaaaaaO...",
-    "...OaaaaaaaaaaaaaaaaO...",
-    "...OaaaaaaaaaaaaaaaaO...",
-    "...OaaaEaaaaaaaEaaaaO...",
-    "...OaaEEEaaaaaEEEaaaO...",
-    "...OaaEPEaaaaaEPEaaaO...",
-    "...OaaaaaaaaaaaaaaaaO...",
-    "...OaaaaaaaNaaaaaaaaO...",
-    "....OaaaaaNNNaaaaaaO....",
-    ".....OaaaaMmMaaaaaO.....",
-    "......OaaaaaaaaaaO......",
-    ".......OOaaaaaaOO.......",
-    "......OaaaaaaaaaaO......",
-    ".....OaaaaaaaaaaaaO.....",
-    ".....OaaaaaaaaaaaaO.....",
-    ".....OaaaaaaaaaaaaO..OO.",
-    ".....OaaaaaaaaaaaaO.OaaO",
-    ".....OaaaaaaaaaaaaOOaaaO",
-    ".....OaaaaaaaaaaaaaaaaO.",
-    ".....OaaaOOOaaOOOaaaaO..",
-    "......OOO...OO...OOOO...",
-    "........................"
-].map(Array.init)
-
-private enum CatKind {
-    case carlos, floki
-
-    var colors: [Character: UInt32] {
-        switch self {
-        case .carlos:
-            return ["O": 0x292d31, "a": 0x858685, "E": 0xc9d48c, "P": 0x202221,
-                    "N": 0xc88786, "M": 0xc3bdb3, "m": 0x454a4d]
-        case .floki:
-            return ["O": 0x101018, "a": 0x292a37, "E": 0xa6c86a, "P": 0x11151c,
-                    "N": 0x15151c, "M": 0x55515b, "m": 0x16161c]
-        }
-    }
-
-    func pixel(x: Int, y: Int, action: CatAction, frame: Int) -> UInt32? {
-        guard pixelRows.indices.contains(y), pixelRows[y].indices.contains(x) else { return nil }
-        let character = pixelRows[y][x]
-        guard var color = colors[character] else { return nil }
-        if (action == .sleeping || (action == .idle && frame % 90 < 4)),
-           character == "E" || character == "P" {
-            return y == 9 ? (self == .floki ? 0x829e60 : 0x606b55) : colors["a"]
-        }
-        if self == .carlos && character == "a",
-           (y == 5 && [8, 11, 14].contains(x)) ||
-            (y == 6 && [9, 12, 15].contains(x)) ||
-            (y >= 17 && y <= 21 && (x + y * 2) % 7 <= 1) ||
-            (y >= 8 && y <= 11 && [4, 5, 18, 19].contains(x) && y.isMultiple(of: 2)) {
-            color = 0x454a4d
-        } else if self == .floki && character == "a" && y >= 17 && (x + y) % 11 == 0 {
-            color = 0x3c3b48
-        }
-        return color
-    }
-}
-
 private final class CatView: NSView {
     let kind: CatKind
+    let sprites: AssetPackSprites
+    var animation: CatAnimation = .stand
+    var frameIndex = 0
     var state: CatState
     var onDrag: ((NSPoint, Bool) -> Void)?
     private var dragOffset = NSPoint.zero
-    private let pixelSize: CGFloat = 4
 
-    init(kind: CatKind, state: CatState) {
+    init(kind: CatKind, state: CatState, sprites: AssetPackSprites) {
         self.kind = kind
         self.state = state
-        super.init(frame: NSRect(x: 0, y: 0, width: 120, height: 104))
+        self.sprites = sprites
+        super.init(frame: NSRect(x: 0, y: 0, width: CatArtDirection.frameWidth,
+                                 height: CatArtDirection.frameHeight))
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-    private var isBobbing: Bool {
-        (state.action == .walking || state.action == .chasing || state.action == .playing)
-            && (state.frame / 5).isMultiple(of: 2)
-    }
-
-    private func renderedPixel(x: Int, y: Int) -> UInt32? {
-        let sourceY = isBobbing ? y + 1 : y
-        return kind.pixel(x: x, y: sourceY, action: state.action, frame: state.frame)
-    }
-
-    private func pixel(at point: NSPoint) -> UInt32? {
-        let x = spriteColumn(Int(floor(point.x / pixelSize)), width: 24, facingRight: state.facingRight)
-        let y = pixelRows.count - 1 - Int(floor(point.y / pixelSize))
-        return renderedPixel(x: x, y: y)
+    private func isVisible(at point: NSPoint) -> Bool {
+        sprites.frame(kind: kind, animation: animation, index: frameIndex, facingRight: state.facingRight)
+            .isVisible(at: point)
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         let local = convert(point, from: superview)
-        guard bounds.contains(local), pixel(at: local) != nil else { return nil }
+        guard bounds.contains(local), isVisible(at: local) else { return nil }
         return self
     }
 
     override func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
-        context.interpolationQuality = .none
-        context.setShouldAntialias(false)
-        for y in pixelRows.indices {
-            for x in pixelRows[y].indices {
-                guard let rgb = renderedPixel(x: x, y: y) else { continue }
-                let drawX = spriteColumn(x, width: 24, facingRight: state.facingRight)
-                context.setFillColor(red: CGFloat((rgb >> 16) & 255) / 255,
-                                     green: CGFloat((rgb >> 8) & 255) / 255,
-                                     blue: CGFloat(rgb & 255) / 255, alpha: 1)
-                context.fill(CGRect(x: CGFloat(drawX) * pixelSize,
-                                    y: CGFloat(pixelRows.count - 1 - y) * pixelSize,
-                                    width: pixelSize, height: pixelSize))
-            }
-        }
-        if state.action == .playing {
-            context.setFillColor(red: 0.9, green: 0.48, blue: 0.34, alpha: 1)
-            context.fill(CGRect(x: 100 + (state.frame / 5 % 2) * 8, y: 4, width: 8, height: 8))
-        } else if state.action == .sleeping {
-            context.setFillColor(red: 0.72, green: 0.8, blue: 0.95, alpha: 1)
-            for (x, y) in [(0, 3), (1, 3), (2, 3), (2, 2), (1, 1), (0, 0), (1, 0), (2, 0)] {
-                context.fill(CGRect(x: 100 + x * 4, y: 72 + y * 4, width: 4, height: 4))
-            }
-        }
+        sprites.frame(kind: kind, animation: animation, index: frameIndex, facingRight: state.facingRight)
+            .draw(in: context)
     }
 
     override func mouseDown(with event: NSEvent) {
         guard let window else { return }
         let location = NSEvent.mouseLocation
         dragOffset = NSPoint(x: location.x - window.frame.minX, y: location.y - window.frame.minY)
-        onDrag?(window.frame.origin, false)
+        onDrag?(NSPoint(x: window.frame.minX + CGFloat(CatArtDirection.anchorX),
+                        y: window.frame.minY + WalkCycle.groundInset), false)
     }
 
     override func mouseDragged(with event: NSEvent) {
         let location = NSEvent.mouseLocation
-        onDrag?(NSPoint(x: location.x - dragOffset.x, y: location.y - dragOffset.y), false)
+        onDrag?(NSPoint(x: location.x - dragOffset.x + CGFloat(CatArtDirection.anchorX),
+                        y: location.y - dragOffset.y + WalkCycle.groundInset), false)
     }
 
     override func mouseUp(with event: NSEvent) {
         guard let window else { return }
-        onDrag?(window.frame.origin, true)
+        onDrag?(NSPoint(x: window.frame.minX + CGFloat(CatArtDirection.anchorX),
+                        y: window.frame.minY + WalkCycle.groundInset), true)
     }
 }
 
@@ -153,11 +64,18 @@ private final class Cat {
     let view: CatView
     var state: CatState
     var surface: CGWindowID?
+    private var animation: CatAnimationController
 
-    init(kind: CatKind, position: CGPoint) {
-        state = CatState(position: position)
-        view = CatView(kind: kind, state: state)
-        panel = NSPanel(contentRect: NSRect(origin: position, size: view.frame.size),
+    init(kind: CatKind, state: CatState, sprites: AssetPackSprites) {
+        self.state = state
+        view = CatView(kind: kind, state: state, sprites: sprites)
+        let initialAnimation: CatAnimation = state.action == .sitting ? .sit :
+            (state.action == .resting ? .loaf : .stand)
+        animation = CatAnimationController(definitions: sprites.definitions,
+                                           initialAnimation: initialAnimation)
+        panel = NSPanel(contentRect: NSRect(x: state.position.x - CGFloat(CatArtDirection.anchorX),
+                                            y: state.position.y - WalkCycle.groundInset,
+                                            width: view.frame.width, height: view.frame.height),
                         styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isOpaque = false
         panel.backgroundColor = .clear
@@ -170,8 +88,20 @@ private final class Cat {
 
     func display() {
         view.state = state
-        panel.setFrameOrigin(state.position)
+        view.animation = animation.player.animation
+        view.frameIndex = animation.player.frameIndex
+        panel.setFrameOrigin(CGPoint(x: state.position.x - CGFloat(CatArtDirection.anchorX),
+                                     y: state.position.y - WalkCycle.groundInset))
         view.needsDisplay = true
+    }
+
+    func advanceAnimation(elapsed: TimeInterval, other: CGPoint) throws {
+        try animation.advance(action: state.action, approachingPlaymate: abs(other.x - state.position.x) > 105,
+                              elapsed: elapsed)
+    }
+
+    func selectAnimation(other: CGPoint) {
+        animation.select(action: state.action, approachingPlaymate: abs(other.x - state.position.x) > 105)
     }
 }
 
@@ -192,7 +122,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
     private var activity = UserDefaults.standard.object(forKey: "activity") == nil
         ? 3 : min(5, max(1, UserDefaults.standard.integer(forKey: "activity")))
     private var useWindows = UserDefaults.standard.bool(forKey: "useWindows")
-    private let spriteSize = CGSize(width: 120, height: 104)
+    private var walkSpeed = WalkCycle.speed
+    private var runSpeed = WalkCycle.runSpeed
+    private let spriteSize = CGSize(width: CGFloat(CatArtDirection.frameWidth),
+                                    height: CGFloat(CatArtDirection.frameHeight))
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -205,9 +138,23 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         let visible = screen.visibleFrame
+        let sprites: AssetPackSprites
+        do {
+            sprites = try AssetPackSprites()
+        } catch {
+            showError("Katzengrafiken konnten nicht geladen werden", detail: error.localizedDescription)
+            NSApp.terminate(nil)
+            return
+        }
+        walkSpeed = sprites.speed(for: .walk)
+        runSpeed = sprites.speed(for: .run)
         cats = [
-            Cat(kind: .carlos, position: CGPoint(x: visible.midX - 130, y: visible.minY)),
-            Cat(kind: .floki, position: CGPoint(x: visible.midX + 30, y: visible.minY))
+            Cat(kind: .carlos,
+                state: CatState(position: CGPoint(x: visible.midX - 50, y: visible.minY), action: .sitting),
+                sprites: sprites),
+            Cat(kind: .floki,
+                state: CatState(position: CGPoint(x: visible.midX + 110, y: visible.minY), action: .resting),
+                sprites: sprites)
         ]
         for cat in cats {
             cat.view.onDrag = { [weak self, weak cat] point, finished in
@@ -223,7 +170,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
     private func startTimer() {
         lastTick = Date()
         timer?.invalidate()
-        timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 20, repeats: true) { [weak self] _ in
+        timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
             self?.tick()
         }
     }
@@ -272,8 +219,9 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func changeActivity(_ sender: NSSlider) {
         activity = sender.integerValue
         UserDefaults.standard.set(activity, forKey: "activity")
-        for cat in cats {
+        for (index, cat) in cats.enumerated() {
             cat.state.applyActivity(activity)
+            cat.selectAnimation(other: cats[1 - index].state.position)
             cat.display()
         }
         rebuildMenu()
@@ -333,25 +281,37 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         return dx * dx + dy * dy
     }
 
+    private func clampedAnchor(_ point: CGPoint, in screen: CGRect) -> CGPoint {
+        CGPoint(
+            x: min(max(point.x, screen.minX + CGFloat(CatArtDirection.anchorX)),
+                   screen.maxX - CGFloat(CatArtDirection.anchorX)),
+            y: min(max(point.y, screen.minY),
+                   screen.maxY - (CGFloat(CatArtDirection.frameHeight) - WalkCycle.groundInset))
+        )
+    }
+
     @objc private func screensChanged() {
         for cat in cats {
             guard let screen = screen(for: cat.state.position) else { continue }
             cat.surface = nil
-            cat.state.position = clampedOrigin(cat.state.position, size: spriteSize, in: screen.visibleFrame)
+            cat.state.position = clampedAnchor(cat.state.position, in: screen.visibleFrame)
             cat.display()
         }
     }
 
     private func drag(_ cat: Cat, to position: CGPoint, finished: Bool) {
-        guard let screen = screen(for: CGPoint(x: position.x + spriteSize.width / 2,
-                                               y: position.y + spriteSize.height / 2)) else { return }
-        cat.state.position = clampedOrigin(position, size: spriteSize, in: screen.visibleFrame)
+        guard let screen = screen(for: position) else { return }
+        cat.state.position = clampedAnchor(position, in: screen.visibleFrame)
         cat.state.action = finished ? .idle : .dragging
         cat.state.remaining = 2
+        if let other = cats.first(where: { $0 !== cat }) {
+            cat.selectAnimation(other: other.state.position)
+        }
         if finished {
             cat.surface = ledges.first {
                 abs($0.rect.maxY - cat.state.position.y) < 30 &&
-                    $0.rect.minX <= cat.state.position.x && cat.state.position.x <= $0.rect.maxX
+                    $0.rect.minX + CGFloat(CatArtDirection.anchorX) <= cat.state.position.x &&
+                    cat.state.position.x <= $0.rect.maxX - CGFloat(CatArtDirection.anchorX)
             }?.id
             if let ledge = ledges.first(where: { $0.id == cat.surface }) {
                 cat.state.position.y = ledge.rect.maxY
@@ -399,38 +359,53 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func tick() {
         let now = Date()
-        let elapsed = min(0.1, now.timeIntervalSince(lastTick))
+        let elapsed = max(0, min(0.1, now.timeIntervalSince(lastTick)))
         lastTick = now
         refreshLedges()
         for (index, cat) in cats.enumerated() {
-            guard let screen = screen(for: CGPoint(x: cat.state.position.x + spriteSize.width / 2,
-                                                   y: cat.state.position.y + spriteSize.height / 2)) else { continue }
+            guard let screen = screen(for: cat.state.position) else { continue }
             let visible = screen.visibleFrame
-            var floor = CGRect(x: visible.minX, y: visible.minY,
+            var floor = CGRect(x: visible.minX + CGFloat(CatArtDirection.anchorX), y: visible.minY,
                                width: max(0, visible.width - spriteSize.width), height: 0)
             if useWindows, let ledge = ledges.first(where: { $0.id == cat.surface }),
                ledge.rect.maxY <= visible.maxY - spriteSize.height {
-                floor = CGRect(x: max(visible.minX, ledge.rect.minX), y: ledge.rect.maxY,
-                               width: max(0, min(visible.maxX, ledge.rect.maxX) -
-                                          max(visible.minX, ledge.rect.minX) - spriteSize.width), height: 0)
+                let minX = max(visible.minX, ledge.rect.minX) + CGFloat(CatArtDirection.anchorX)
+                let maxX = min(visible.maxX, ledge.rect.maxX) - CGFloat(CatArtDirection.anchorX)
+                floor = CGRect(x: minX, y: ledge.rect.maxY,
+                               width: max(0, maxX - minX), height: 0)
             } else {
                 cat.surface = nil
             }
-            let wasWalking = cat.state.action == .walking || cat.state.action == .chasing
+            let wasWalking = cat.state.action == .walking || cat.state.action == .running ||
+                cat.state.action == .jumping || cat.state.action == .chasing
+            let wasChasing = cat.state.action == .chasing
             let oldFacing = cat.state.facingRight
             let mouse = NSEvent.mouseLocation
             cat.state.advance(elapsed: elapsed, activity: activity, floor: floor,
-                              mouse: CGPoint(x: mouse.x - 48, y: mouse.y - 52),
+                              mouse: mouse,
                               other: cats[1 - index].state.position, choice: Int.random(in: 0..<1000),
-                              ceiling: visible.maxY - spriteSize.height)
+                              walkSpeed: walkSpeed, runSpeed: runSpeed)
+            do {
+                try cat.advanceAnimation(elapsed: elapsed, other: cats[1 - index].state.position)
+            } catch {
+                timer?.invalidate()
+                timer = nil
+                showError("Animation konnte nicht aktualisiert werden", detail: error.localizedDescription)
+                NSApp.terminate(nil)
+                return
+            }
             let reachedEdge = oldFacing ? cat.state.position.x >= floor.maxX :
                 cat.state.position.x <= floor.minX
             if wasWalking, cat.surface == nil, oldFacing != cat.state.facingRight, reachedEdge {
                 if let neighbor = NSScreen.screens.first(where: {
                     $0 !== screen && screensAreAdjacent(screen.frame, $0.frame, movingRight: oldFacing)
                 }) {
-                    cat.state.position.x = oldFacing ? neighbor.visibleFrame.minX :
-                        neighbor.visibleFrame.maxX - spriteSize.width
+                    if wasChasing && (oldFacing ? mouse.x > floor.maxX : mouse.x < floor.minX) {
+                        cat.state.action = .chasing
+                    }
+                    cat.state.position.x = oldFacing
+                        ? neighbor.visibleFrame.minX + CGFloat(CatArtDirection.anchorX)
+                        : neighbor.visibleFrame.maxX - CGFloat(CatArtDirection.anchorX)
                     cat.state.position.y = neighbor.visibleFrame.minY
                     cat.state.facingRight = oldFacing
                 }

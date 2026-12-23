@@ -2,7 +2,8 @@ import Foundation
 import CoreGraphics
 
 public enum CatAction: Equatable {
-    case idle, walking, sleeping, chasing, playing, dragging
+    case idle, sitting, standing, walking, running, jumping, resting, sleeping, stretching, grooming
+    case chasing, playing, dragging
 }
 
 public struct CatState {
@@ -12,14 +13,15 @@ public struct CatState {
     public var remaining: TimeInterval = 2
     public var frame = 0
 
-    public init(position: CGPoint) {
+    public init(position: CGPoint, action: CatAction = .idle) {
         self.position = position
+        self.action = action
     }
 
     public mutating func applyActivity(_ activity: Int) {
         guard action != .dragging else { return }
         let level = min(5, max(1, activity))
-        action = level == 1 ? .idle : .walking
+        action = level == 1 ? .idle : (level >= 4 ? .running : .walking)
         remaining = level == 1 ? 3 : Double(level + 2)
     }
 
@@ -30,7 +32,8 @@ public struct CatState {
         mouse: CGPoint,
         other: CGPoint,
         choice: Int,
-        ceiling: CGFloat? = nil
+        walkSpeed: CGFloat = WalkCycle.speed,
+        runSpeed: CGFloat = WalkCycle.runSpeed
     ) {
         guard action != .dragging, elapsed > 0 else { return }
         let level = min(5, max(1, activity))
@@ -40,10 +43,15 @@ public struct CatState {
             let sleepLimit = 35 - 5 * level
             let idleLimit = 68 - 7 * level
             if roll < sleepLimit {
-                action = .sleeping
+                action = (choice / 100).isMultiple(of: 2) ? .sleeping : .resting
                 remaining = Double(13 - level)
             } else if roll < idleLimit {
-                action = .idle
+                switch abs(choice / 100) % 4 {
+                case 0: action = .standing
+                case 1: action = .sitting
+                case 2: action = .stretching
+                default: action = .grooming
+                }
                 remaining = Double(7 - level)
             } else if roll < idleLimit + 15 {
                 action = .playing
@@ -52,42 +60,58 @@ public struct CatState {
                 action = .chasing
                 remaining = Double(level) + 1
             } else {
-                action = .walking
+                let movement = abs(choice / 100) % 10
+                action = level >= 3 && movement == 0 ? .jumping :
+                    (level >= 2 && movement < level ? .running : .walking)
                 facingRight = choice.isMultiple(of: 2)
-                remaining = Double(level) + 2
+                remaining = action == .jumping ? 1.5 : Double(level) + 2
             }
         }
 
+        let chaseTargetX = min(max(mouse.x, floor.minX), floor.maxX)
         if action == .chasing {
-            facingRight = mouse.x >= position.x
+            facingRight = chaseTargetX >= position.x
         } else if action == .playing {
             facingRight = other.x >= position.x
         }
 
         let wantsToPlay = action == .playing && abs(other.x - position.x) > 105
-        if action == .walking || action == .chasing || wantsToPlay {
-            let speed = CGFloat(12 + level * 9)
-            let step = speed * elapsed
-            if action == .chasing {
-                let delta = mouse.x - position.x
-                position.x += min(step, abs(delta)) * (delta >= 0 ? 1 : -1)
-            } else {
-                position.x += (facingRight ? 1 : -1) * step
+        if action == .walking || action == .running || action == .jumping || action == .chasing || wantsToPlay {
+            let speed: CGFloat
+            switch action {
+            case .walking, .playing: speed = walkSpeed
+            case .running, .chasing: speed = runSpeed
+            case .jumping: speed = 0
+            default: speed = 0
             }
-            if position.x < floor.minX {
+            let movingTime = action == .jumping ? min(elapsed, max(0, remaining + elapsed - 0.5)) : elapsed
+            let step = speed * movingTime
+            let movement: CGFloat
+            if action == .chasing {
+                let delta = chaseTargetX - position.x
+                movement = min(step, abs(delta)) * (delta >= 0 ? 1 : -1)
+            } else if wantsToPlay {
+                let delta = other.x - position.x
+                movement = min(step, max(0, abs(delta) - 105)) * (delta >= 0 ? 1 : -1)
+            } else {
+                movement = (facingRight ? 1 : -1) * step
+            }
+            position.x += movement
+            if position.x < floor.minX || (position.x == floor.minX && movement < 0) {
                 position.x = floor.minX
                 facingRight = true
-            } else if position.x > floor.maxX {
+            } else if position.x > floor.maxX || (position.x == floor.maxX && movement > 0) {
                 position.x = floor.maxX
                 facingRight = false
             }
         }
-        let targetY = action == .chasing
-            ? max(floor.minY, min(ceiling ?? floor.minY, mouse.y))
-            : floor.minY
+        let targetY = floor.minY
         let verticalStep = CGFloat(12 + level * 9) * elapsed
         let verticalDelta = targetY - position.y
         position.y += min(verticalStep, abs(verticalDelta)) * (verticalDelta >= 0 ? 1 : -1)
+        if action == .chasing && abs(chaseTargetX - position.x) <= 0.5 {
+            action = .standing
+        }
         frame += 1
     }
 }

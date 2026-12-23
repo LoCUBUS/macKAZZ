@@ -6,7 +6,8 @@ let package = Package(
     platforms: [.macOS("27.0")],
     products: [.executable(name: "macKAZZ", targets: ["macKAZZ"])],
     targets: [
-        .target(name: "CatCore"),
+        .target(name: "CatCore", exclude: ["Resources/Walk", "Resources/AssetPack"],
+                resources: [.copy("Resources/KAZZ")]),
         .executableTarget(name: "macKAZZ", dependencies: ["CatCore"]),
         .testTarget(name: "CatCoreTests", dependencies: ["CatCore"])
     ],
