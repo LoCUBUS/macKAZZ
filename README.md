@@ -12,43 +12,51 @@ werden nicht im Repository veröffentlicht.
 ## Voraussetzungen und Start
 
 - macOS 27 oder neuer
-- Xcode mit Swift-Toolchain
+- Xcode mit Swift-Toolchain ab Swift 6.0
 
-Im Projektordner die App bauen:
+Eine bereits laufende Instanz über das Pfotensymbol beenden. Im Projektordner
+die App bauen und starten:
 
 ```sh
 bash scripts/build-app.sh
+open .build/macKAZZ.app
 ```
 
-Das Skript erstellt und signiert lokal `.build/macKAZZ.app`. Es handelt sich um
-einen nicht notarisierten Entwicklungsbuild. Zum Starten im Finder **⌘⇧G**
-drücken, den Pfad zum Projektordner mit `/.build/` am Ende eingeben und
-**macKAZZ.app** öffnen. Das Pfotensymbol in der Menüleiste öffnet die Bedienung;
-darüber lässt sich die App auch beenden.
+Das Skript bereinigt zuerst die Swift-Buildprodukte und erstellt und signiert
+`.build/macKAZZ.app` lokal mit einer Ad-hoc-Signatur. Der Entwicklungsbuild ist
+nicht notarisiert. Alternativ lässt sich die App im Finder öffnen: **⌘⇧G**
+drücken und den vollständigen Pfad zu `.build/macKAZZ.app` eingeben. Das
+Pfotensymbol in der Menüleiste öffnet die Bedienung; darüber lässt sich die App
+auch beenden.
 
 ## Bedienung
 
 - **Pause / Fortsetzen:** Bewegungen und Animationen anhalten oder fortsetzen.
 - **Aktivität:** Fünf Stufen von ruhig bis hyperaktiv; beim ersten Start ist
-  Stufe 3 eingestellt. Die Stufe beeinflusst die Auswahl und Dauer der
-  Verhaltensweisen. Gehen und Rennen bewegen sich passend zu den Sprites mit
-  80 beziehungsweise rund 333 Punkten pro Sekunde.
-- **Mit Mauszeiger spielen:** Die Mausjagd direkt starten. Auch selbstständig
-  verfolgen die Katzen gelegentlich den Zeiger. Sie folgen seiner horizontalen
-  Position auf ihrer Laufbahn und wechseln am Ziel in die Standpose.
+  Stufe 3 eingestellt. Die Einstellung wird gespeichert und beeinflusst die
+  Auswahl und Dauer der Verhaltensweisen. Gehen und Rennen bewegen sich passend
+  zu den Sprites mit 80 beziehungsweise rund 333 Punkten pro Sekunde.
+- **Mit Mauszeiger spielen:** Beide Katzen verfolgen den Zeiger für höchstens
+  acht Sekunden; auch selbstständig beginnen sie gelegentlich eine Mausjagd.
+  Sie folgen seiner horizontalen Position auf ihrer jeweiligen Laufbahn und
+  wechseln beim Erreichen des erreichbaren X-Ziels in die Standpose. Eine bereits
+  beendete Mausjagd wird bei erneuter Mausbewegung nicht automatisch fortgesetzt.
 - **Anklicken und ziehen:** Eine Katze mit der Maus aufnehmen und absetzen.
-  Transparente Bereiche lassen Klicks zur darunterliegenden App durch.
+  Transparente Bildbereiche sollen Klicks zur darunterliegenden App durchlassen.
 - **Fenster als Landeplätze:** Optional aktivieren und eine Katze nahe einer
   Fensteroberkante absetzen. Verschwindet das Fenster, etwa im Vollbildmodus,
-  kehrt die Katze zum Bildschirmrand zurück.
-- **Beim Anmelden starten:** Optional; standardmäßig ausgeschaltet. macOS kann
-  eine Bestätigung in den Systemeinstellungen verlangen.
+  kehrt die Katze zum unteren Rand der sichtbaren Bildschirmfläche zurück. Die
+  Einstellung wird gespeichert.
+- **Beim Anmelden starten:** Optional über macOS verwaltet. macOS kann eine
+  Bestätigung in den Systemeinstellungen verlangen.
 
-Die beiden können zwischen waagerecht angrenzenden Bildschirmen wechseln.
+Die beiden können zwischen waagerecht angrenzenden Bildschirmen wechseln; das
+Verhalten hängt von der Bildschirmkonfiguration ab.
 Sie sitzen, stehen, liegen, schlafen, blinzeln und strecken sich. Gelegentlich
 rennen, springen oder spielen sie. Für Putzen und Getragenwerden gibt es noch
 keine eigenen Animationsgrafiken; dafür erscheinen Sitz- oder Standposen.
-Ein separat bewegtes Spielzeug ist noch nicht integriert.
+Ein separat bewegtes Spielzeug und die autonome Spielrunde aus dem Konzept sind
+noch nicht integriert.
 
 ## Tests
 
@@ -57,38 +65,47 @@ swift test
 ```
 
 Die automatisierten Tests prüfen die Verhaltenslogik, darunter Bewegung,
-Aktivitätsstufen, Mausjagd und Bildschirmgeometrie, sowie das Laden und Timing
-der Animationen. Lauf-Tests vergleichen jeden Animationsschritt mit der
-Weltbewegung und prüfen Richtungswechsel an beiden Rändern sowie das Anhalten
-bei erreichtem Mausziel.
-Sie ersetzen keine Oberflächentests.
+Aktivitätsstufen, Mausjagd und Bildschirmgeometrie sowie das Laden und Timing
+der Animationen. Ein Run-Test vergleicht acht Animationsschritte mit der
+Weltbewegung; weitere Tests prüfen Richtungswechsel an beiden Rändern und das
+Anhalten am horizontalen Mausziel.
 
-### KAZZ-Konzept
+Die Tests simulieren nicht den vollständigen App-Timer mit echten Fenstern und
+Bildschirmen und ersetzen keinen Desktoptest. Für den zuletzt vorgenommenen
+Mausjagd-Fix ist noch nicht praktisch bestätigt, ob das gemeldete Rennen auf
+der Stelle insgesamt behoben ist.
 
-Die App verwendet die 352 exportierten 160 × 160 Einzelbilder und
-Animationsdaten aus `vonGPT/KAZZ`, gebündelt als SwiftPM-Ressourcen für Carlos
-und Floki. Links- und Rechtsansichten sind separat gezeichnet; sie werden nicht
-gespiegelt, damit insbesondere Flokis Augenfarben und die Zeichnung korrekt
-bleiben. Das Manifest steuert Frame-Zahl, Dauer, Schleifen und Schrittweite.
-Der Sprite-Anker liegt bei (80, 148).
+## KAZZ-Konzept und Umsetzungsstand
 
-Walk legt 64 Punkte in 800 ms zurück, Run 160 Punkte in 480 ms. Springen
-verwendet die Sprung- und Lande-Frames ohne zusätzliche horizontale Bewegung;
-die Höhe ist bereits im Bild enthalten. Sitzen, Liegen, Blinzeln, Dösen,
-Schlafen und Strecken verwenden die Übergänge und Zeitwerte des Konzepts.
-Das separat gezeichnete Wollknäuel und die autonome Spielrunde sind noch nicht
-in die App integriert.
+Das exportierte Konzept und seine Vorschau liegen unter `vonGPT/KAZZ`;
+`KAZZ-Handbuch.html` beschreibt die **Zielversion**, nicht ausschließlich die
+bereits implementierten Funktionen. Die App lädt das Manifest und 352
+exportierte 160 × 160 Einzelbilder aus `Sources/CatCore/Resources/KAZZ` als
+SwiftPM-Ressourcen. Links- und Rechtsansichten sind separat gezeichnet und
+werden nicht gespiegelt. Das Manifest liefert Frame-Zahlen, Frame-Dauern,
+Schleifen und Schrittweiten; der Sprite-Anker liegt bei (80, 148).
+
+Walk legt 64 Punkte in 800 ms zurück, Run 160 Punkte in 480 ms. Die Sprung- und
+Lande-Frames enthalten die Höhe bereits im Bild; zusätzliche horizontale Bewegung
+gibt es dabei nicht. Für Sitzen, Liegen und Schlafen sind Übergänge vorhanden;
+Haltedauern und Auswahl der Verhaltensweisen werden von der App gesteuert und
+entsprechen nicht vollständig den Empfehlungen des Handbuchs.
+
+Auch die Mausjagd ist eine vereinfachte Umsetzung: Das Konzept sieht unter
+anderem Abstands- und Richtungswechsel-Schwellen sowie eine Koordination beider
+Katzen vor. Diese Regeln und ein separater Schalter zum Deaktivieren der
+automatischen Verfolgung sind noch nicht implementiert.
 
 In einem früheren Entwicklungsstand wurden unter anderem Pause, Ziehen,
 transparente Klickbereiche, Fenster-Landeplätze, Mausjagd, Anmeldestart,
 Vollbild und ein Wechsel zwischen zwei Monitoren manuell geprüft. Diese
 Prüfungen ersetzen keinen Desktoptest mit den neuen Grafiken. Der automatische
-Monitorwechsel ist nur für waagerecht angrenzende Bildschirme vorgesehen; das
-Verhalten kann je nach macOS-Konfiguration und Spaces variieren.
+Monitorwechsel ist nur für waagerecht angrenzende Bildschirme vorgesehen und
+kann je nach macOS-Konfiguration und Spaces variieren.
 
 ## Datenschutz
 
-Katzen und Spielzeuge sind nur grafische Darstellungen. macKAZZ verändert keine
+Die Katzen sind nur grafische Darstellungen. macKAZZ verändert keine
 Desktop-Dateien oder Icons und steuert weder Maus noch andere Apps. Für
 Fenster-Landeplätze verwendet die App Fenstergeometrie, keine Fensterinhalte.
 Die Vorlagenfotos bleiben lokal und werden zur Laufzeit nicht benötigt.
