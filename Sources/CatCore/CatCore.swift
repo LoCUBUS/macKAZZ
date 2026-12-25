@@ -30,12 +30,40 @@ public struct CatState {
         activity: Int,
         floor: CGRect,
         mouse: CGPoint,
-        other: CGPoint,
+        other: CGPoint?,
         choice: Int,
         walkSpeed: CGFloat = WalkCycle.speed,
         runSpeed: CGFloat = WalkCycle.runSpeed
     ) {
         guard action != .dragging, elapsed > 0 else { return }
+        chooseAction(elapsed: elapsed, activity: activity, choice: choice)
+        move(elapsed: elapsed, movingTime: elapsed, activity: activity, floor: floor, mouse: mouse,
+             other: other, walkSpeed: walkSpeed, runSpeed: runSpeed)
+    }
+
+    public mutating func advanceAnimated(
+        elapsed: TimeInterval,
+        activity: Int,
+        floor: CGRect,
+        mouse: CGPoint,
+        other: CGPoint?,
+        choice: Int,
+        animation: inout CatAnimationController,
+        walkSpeed: CGFloat = WalkCycle.speed,
+        runSpeed: CGFloat = WalkCycle.runSpeed
+    ) throws {
+        guard elapsed.isFinite && elapsed >= 0 else { throw AnimationAdvanceError.invalidElapsedTime }
+        guard action != .dragging, elapsed > 0 else { return }
+        chooseAction(elapsed: elapsed, activity: activity, choice: choice)
+        let movingTime = try animation.advance(action: action,
+                                               approachingPlaymate: isApproaching(other),
+                                               elapsed: elapsed)
+        move(elapsed: elapsed, movingTime: movingTime, activity: activity, floor: floor, mouse: mouse,
+             other: other, walkSpeed: walkSpeed, runSpeed: runSpeed)
+        animation.select(action: action, approachingPlaymate: isApproaching(other))
+    }
+
+    private mutating func chooseAction(elapsed: TimeInterval, activity: Int, choice: Int) {
         let level = min(5, max(1, activity))
         remaining -= elapsed
         if remaining <= 0 {
@@ -67,15 +95,20 @@ public struct CatState {
                 remaining = action == .jumping ? 1.5 : Double(level) + 2
             }
         }
+    }
 
+    private mutating func move(elapsed: TimeInterval, movingTime: TimeInterval, activity: Int,
+                               floor: CGRect, mouse: CGPoint, other: CGPoint?,
+                               walkSpeed: CGFloat, runSpeed: CGFloat) {
+        let level = min(5, max(1, activity))
         let chaseTargetX = min(max(mouse.x, floor.minX), floor.maxX)
         if action == .chasing {
             facingRight = chaseTargetX >= position.x
-        } else if action == .playing {
+        } else if action == .playing, let other {
             facingRight = other.x >= position.x
         }
 
-        let wantsToPlay = action == .playing && abs(other.x - position.x) > 105
+        let wantsToPlay = action == .playing && isApproaching(other)
         if action == .walking || action == .running || action == .jumping || action == .chasing || wantsToPlay {
             let speed: CGFloat
             switch action {
@@ -84,13 +117,12 @@ public struct CatState {
             case .jumping: speed = 0
             default: speed = 0
             }
-            let movingTime = action == .jumping ? min(elapsed, max(0, remaining + elapsed - 0.5)) : elapsed
             let step = speed * movingTime
             let movement: CGFloat
             if action == .chasing {
                 let delta = chaseTargetX - position.x
                 movement = min(step, abs(delta)) * (delta >= 0 ? 1 : -1)
-            } else if wantsToPlay {
+            } else if wantsToPlay, let other {
                 let delta = other.x - position.x
                 movement = min(step, max(0, abs(delta) - 105)) * (delta >= 0 ? 1 : -1)
             } else {
@@ -113,6 +145,17 @@ public struct CatState {
             action = .standing
         }
         frame += 1
+    }
+
+    public func isApproaching(_ other: CGPoint?) -> Bool {
+        guard let other else { return false }
+        return abs(other.x - position.x) > 105
+    }
+}
+
+public func nearestPlaymate(to position: CGPoint, among others: [CGPoint]) -> CGPoint? {
+    others.min {
+        hypot($0.x - position.x, $0.y - position.y) < hypot($1.x - position.x, $1.y - position.y)
     }
 }
 

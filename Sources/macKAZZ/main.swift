@@ -83,7 +83,6 @@ private final class Cat {
         panel.level = .floating
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenNone, .ignoresCycle]
         panel.contentView = view
-        panel.orderFrontRegardless()
     }
 
     func display() {
@@ -95,13 +94,15 @@ private final class Cat {
         view.needsDisplay = true
     }
 
-    func advanceAnimation(elapsed: TimeInterval, other: CGPoint) throws {
-        try animation.advance(action: state.action, approachingPlaymate: abs(other.x - state.position.x) > 105,
-                              elapsed: elapsed)
+    func advance(elapsed: TimeInterval, activity: Int, floor: CGRect, mouse: CGPoint, other: CGPoint?,
+                 choice: Int, walkSpeed: CGFloat, runSpeed: CGFloat) throws {
+        try state.advanceAnimated(elapsed: elapsed, activity: activity, floor: floor, mouse: mouse,
+                                  other: other, choice: choice, animation: &animation,
+                                  walkSpeed: walkSpeed, runSpeed: runSpeed)
     }
 
-    func selectAnimation(other: CGPoint) {
-        animation.select(action: state.action, approachingPlaymate: abs(other.x - state.position.x) > 105)
+    func selectAnimation(other: CGPoint?) {
+        animation.select(action: state.action, approachingPlaymate: state.isApproaching(other))
     }
 }
 
@@ -114,6 +115,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
     private let menu = NSMenu()
     private var cats: [Cat] = []
+    private var selection = CatSelection()
+    private var activeCats: [Cat] { cats.filter { selection.enabled.contains($0.view.kind) } }
     private var timer: Timer?
     private var lastTick = Date()
     private var ledges: [Ledge] = []
@@ -148,20 +151,28 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         walkSpeed = sprites.speed(for: .walk)
         runSpeed = sprites.speed(for: .run)
-        cats = [
-            Cat(kind: .carlos,
-                state: CatState(position: CGPoint(x: visible.midX - 50, y: visible.minY), action: .sitting),
-                sprites: sprites),
-            Cat(kind: .floki,
-                state: CatState(position: CGPoint(x: visible.midX + 110, y: visible.minY), action: .resting),
-                sprites: sprites)
-        ]
+        cats = CatKind.allCases.map { kind in
+            let offset: CGFloat
+            let action: CatAction
+            switch kind {
+            case .carlos: (offset, action) = (-50, .sitting)
+            case .floki: (offset, action) = (110, .resting)
+            case .cooky: (offset, action) = (-210, .standing)
+            }
+            let position = clampedAnchor(CGPoint(x: visible.midX + offset, y: visible.minY), in: visible)
+            return Cat(kind: kind, state: CatState(position: position, action: action), sprites: sprites)
+        }
         for cat in cats {
             cat.view.onDrag = { [weak self, weak cat] point, finished in
                 guard let self, let cat else { return }
                 self.drag(cat, to: point, finished: finished)
             }
+            cat.display()
+            if selection.enabled.contains(cat.view.kind) {
+                cat.panel.orderFrontRegardless()
+            }
         }
+        rebuildMenu()
         NotificationCenter.default.addObserver(self, selector: #selector(screensChanged),
                                                name: NSApplication.didChangeScreenParametersNotification, object: nil)
         startTimer()
@@ -179,7 +190,18 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.removeAllItems()
         addItem(paused ? "Fortsetzen" : "Pause", #selector(togglePause))
         let chase = addItem("Mit Mauszeiger spielen", #selector(startChase))
-        chase.isEnabled = !paused
+        chase.isEnabled = !paused && !activeCats.isEmpty
+        let catsItem = NSMenuItem(title: "Katzen", action: nil, keyEquivalent: "")
+        let catsMenu = NSMenu(title: "Katzen")
+        for kind in CatKind.allCases {
+            let item = NSMenuItem(title: kind.rawValue, action: #selector(toggleCat(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = kind.rawValue
+            item.state = selection.enabled.contains(kind) ? .on : .off
+            catsMenu.addItem(item)
+        }
+        catsItem.submenu = catsMenu
+        menu.addItem(catsItem)
         menu.addItem(.separator())
         let label = NSMenuItem(title: "Aktivität: \(activity) von 5", action: nil, keyEquivalent: "")
         label.isEnabled = false
@@ -219,19 +241,37 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func changeActivity(_ sender: NSSlider) {
         activity = sender.integerValue
         UserDefaults.standard.set(activity, forKey: "activity")
-        for (index, cat) in cats.enumerated() {
+        let active = activeCats
+        for cat in active {
             cat.state.applyActivity(activity)
-            cat.selectAnimation(other: cats[1 - index].state.position)
+            cat.selectAnimation(other: playmate(for: cat, among: active))
             cat.display()
         }
         rebuildMenu()
     }
 
     @objc private func startChase() {
-        for cat in cats where cat.state.action != .dragging {
+        for cat in activeCats where cat.state.action != .dragging {
             cat.state.action = .chasing
             cat.state.remaining = 8
         }
+    }
+
+    @objc private func toggleCat(_ sender: NSMenuItem) {
+        guard let name = sender.representedObject as? String, let kind = CatKind(rawValue: name),
+              let cat = cats.first(where: { $0.view.kind == kind }) else {
+            showError("Katzenauswahl konnte nicht geändert werden", detail: "Die ausgewählte Katze ist unbekannt.")
+            return
+        }
+        let enabled = !selection.enabled.contains(kind)
+        selection.setEnabled(enabled, for: kind)
+        if enabled {
+            cat.display()
+            cat.panel.orderFrontRegardless()
+        } else {
+            cat.panel.orderOut(nil)
+        }
+        rebuildMenu()
     }
 
     @objc private func toggleWindows() {
@@ -281,6 +321,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         return dx * dx + dy * dy
     }
 
+    private func playmate(for cat: Cat, among cats: [Cat]) -> CGPoint? {
+        nearestPlaymate(to: cat.state.position, among: cats.filter { $0 !== cat }.map { $0.state.position })
+    }
+
     private func clampedAnchor(_ point: CGPoint, in screen: CGRect) -> CGPoint {
         CGPoint(
             x: min(max(point.x, screen.minX + CGFloat(CatArtDirection.anchorX)),
@@ -304,9 +348,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         cat.state.position = clampedAnchor(position, in: screen.visibleFrame)
         cat.state.action = finished ? .idle : .dragging
         cat.state.remaining = 2
-        if let other = cats.first(where: { $0 !== cat }) {
-            cat.selectAnimation(other: other.state.position)
-        }
+        cat.selectAnimation(other: playmate(for: cat, among: activeCats))
         if finished {
             cat.surface = ledges.first {
                 abs($0.rect.maxY - cat.state.position.y) < 30 &&
@@ -362,7 +404,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         let elapsed = max(0, min(0.1, now.timeIntervalSince(lastTick)))
         lastTick = now
         refreshLedges()
-        for (index, cat) in cats.enumerated() {
+        let active = activeCats
+        for cat in active {
             guard let screen = screen(for: cat.state.position) else { continue }
             let visible = screen.visibleFrame
             var floor = CGRect(x: visible.minX + CGFloat(CatArtDirection.anchorX), y: visible.minY,
@@ -381,12 +424,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             let wasChasing = cat.state.action == .chasing
             let oldFacing = cat.state.facingRight
             let mouse = NSEvent.mouseLocation
-            cat.state.advance(elapsed: elapsed, activity: activity, floor: floor,
-                              mouse: mouse,
-                              other: cats[1 - index].state.position, choice: Int.random(in: 0..<1000),
-                              walkSpeed: walkSpeed, runSpeed: runSpeed)
             do {
-                try cat.advanceAnimation(elapsed: elapsed, other: cats[1 - index].state.position)
+                try cat.advance(elapsed: elapsed, activity: activity, floor: floor, mouse: mouse,
+                                other: playmate(for: cat, among: active), choice: Int.random(in: 0..<1000),
+                                walkSpeed: walkSpeed, runSpeed: runSpeed)
             } catch {
                 timer?.invalidate()
                 timer = nil

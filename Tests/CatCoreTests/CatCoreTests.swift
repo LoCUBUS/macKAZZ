@@ -2,6 +2,32 @@ import XCTest
 @testable import CatCore
 
 final class CatCoreTests: XCTestCase {
+    func testCatSelectionPersistsIndependentChoicesIncludingNone() throws {
+        let suite = "de.locubus.macKAZZ.tests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        var selection = CatSelection(defaults: defaults)
+        XCTAssertEqual(selection.enabled, [.carlos, .floki])
+        selection.setEnabled(false, for: .carlos)
+        selection.setEnabled(false, for: .floki)
+        XCTAssertTrue(CatSelection(defaults: defaults).enabled.isEmpty)
+        selection.setEnabled(true, for: .cooky)
+        XCTAssertEqual(CatSelection(defaults: defaults).enabled, [.cooky])
+        selection.setEnabled(true, for: .carlos)
+        selection.setEnabled(true, for: .floki)
+        XCTAssertEqual(CatSelection(defaults: defaults).enabled, Set(CatKind.allCases))
+    }
+
+    func testNearestPlaymateHandlesSoloAndThreeCats() {
+        let position = CGPoint(x: 100, y: 0)
+        let near = CGPoint(x: 150, y: 0)
+        let far = CGPoint(x: 500, y: 0)
+        XCTAssertNil(nearestPlaymate(to: position, among: []))
+        XCTAssertEqual(nearestPlaymate(to: position, among: [far]), far)
+        XCTAssertEqual(nearestPlaymate(to: position, among: [far, near]), near)
+    }
+
     func testWalkingStaysWithinBoundsAndTurns() {
         var cat = CatState(position: CGPoint(x: 99, y: 0))
         cat.action = .walking

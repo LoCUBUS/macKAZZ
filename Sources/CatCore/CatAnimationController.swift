@@ -51,11 +51,12 @@ public struct CatAnimationController {
         }
     }
 
+    @discardableResult
     public mutating func advance(action: CatAction, approachingPlaymate: Bool = false,
-                                 elapsed: TimeInterval) throws {
+                                 elapsed: TimeInterval) throws -> TimeInterval {
         guard elapsed.isFinite && elapsed >= 0 else { throw AnimationAdvanceError.invalidElapsedTime }
         select(action: action, approachingPlaymate: approachingPlaymate)
-        if action != .standing && action != .dragging {
+        if action != .dragging {
             if desired == .sit || desired == .loaf {
                 if player.animation == desired {
                     timeUntilBlink -= elapsed
@@ -70,7 +71,8 @@ public struct CatAnimationController {
                     }
                 }
             }
-            try player.advance(by: elapsed)
+            return try player.advance(by: elapsed)
         }
+        return 0
     }
 }

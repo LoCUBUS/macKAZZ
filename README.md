@@ -1,13 +1,34 @@
 # macKAZZ
 
-Carlos und Floki bringen als kleine Pixelkatzen Leben auf den macOS-Desktop.
-Die native App läuft in der Menüleiste und lässt die beiden laufen, schlafen,
+Carlos, Floki und Cooky bringen als kleine Pixelkatzen Leben auf den macOS-Desktop.
+Die native App läuft in der Menüleiste und lässt die Katzen laufen, schlafen,
 miteinander spielen und den Mauszeiger jagen.
 
-## Das sind Carlos und Floki
+## Das sind Carlos, Floki und Cooky
 
-Carlos ist grau getigert, Floki hat schwarzes Fell. Die lokalen Bildvorlagen
-werden nicht im Repository veröffentlicht.
+| Carlos | Floki | Cooky |
+|:---:|:---:|:---:|
+| ![Carlos in Sitzpose](Sources/CatCore/Resources/KAZZ/frames/Carlos/R/sit/00.png) | ![Floki in Liegepose](Sources/CatCore/Resources/KAZZ/frames/Floki/R/loaf/00.png) | ![Cooky in Standpose](Sources/CatCore/Resources/KAZZ/frames/Cooky/R/stand/00.png) |
+
+- **Carlos** ist warmgrau getigert, mit dunklen Streifen, heller Schnauze und
+  grünen Augen.
+- **Floki** trägt fast schwarzes Fell mit kühlem Lichtsaum und hat zwei grüne
+  Augen.
+- **Cooky** hat blaugraues Fell mit dunkelblauen Streifen, eine helle Schnauze
+  und goldgelbe Augen.
+
+Die Bilder zeigen Einzelbilder aus den tatsächlich verwendeten Animationen. Die
+lokalen Bildvorlagen werden nicht im Repository veröffentlicht.
+
+## Screenshots
+
+Die Aufnahmen zeigen das mitgelieferte **KAZZ-Trio-Bewegungsstudio**, nicht die
+macOS-App: oben Carlos, in der Mitte Floki und unten Cooky. Das Studio dient
+zur Vorschau der importierten Grafiken und Bewegungsphasen.
+
+![Die drei Katzen in der Standpose im KAZZ-Trio-Bewegungsstudio](docs/screenshots/kazz-trio-stand.png)
+
+![Die drei Katzen in einer Rennphase im KAZZ-Trio-Bewegungsstudio](docs/screenshots/kazz-trio-rennen.png)
 
 ## Voraussetzungen und Start
 
@@ -32,11 +53,14 @@ auch beenden.
 ## Bedienung
 
 - **Pause / Fortsetzen:** Bewegungen und Animationen anhalten oder fortsetzen.
+- **Katzen:** Carlos, Floki und Cooky einzeln ein- oder ausblenden. Die Auswahl
+  bleibt beim Neustart erhalten; auch keine Katze ist möglich. Ohne gespeicherte
+  Auswahl sind Carlos und Floki aktiv, Cooky kann zugeschaltet werden.
 - **Aktivität:** Fünf Stufen von ruhig bis hyperaktiv; beim ersten Start ist
   Stufe 3 eingestellt. Die Einstellung wird gespeichert und beeinflusst die
   Auswahl und Dauer der Verhaltensweisen. Gehen und Rennen bewegen sich passend
   zu den Sprites mit 80 beziehungsweise rund 333 Punkten pro Sekunde.
-- **Mit Mauszeiger spielen:** Beide Katzen verfolgen den Zeiger für höchstens
+- **Mit Mauszeiger spielen:** Die aktiven Katzen verfolgen den Zeiger für höchstens
   acht Sekunden; auch selbstständig beginnen sie gelegentlich eine Mausjagd.
   Sie folgen seiner horizontalen Position auf ihrer jeweiligen Laufbahn und
   wechseln beim Erreichen des erreichbaren X-Ziels in die Standpose. Eine bereits
@@ -50,10 +74,12 @@ auch beenden.
 - **Beim Anmelden starten:** Optional über macOS verwaltet. macOS kann eine
   Bestätigung in den Systemeinstellungen verlangen.
 
-Die beiden können zwischen waagerecht angrenzenden Bildschirmen wechseln; das
+Die Katzen können zwischen waagerecht angrenzenden Bildschirmen wechseln; das
 Verhalten hängt von der Bildschirmkonfiguration ab.
 Sie sitzen, stehen, liegen, schlafen, blinzeln und strecken sich. Gelegentlich
-rennen, springen oder spielen sie. Für Putzen und Getragenwerden gibt es noch
+rennen, springen oder spielen sie. Beim gemeinsamen Spielen orientieren sie sich
+an der jeweils nächsten aktiven Katze; eine einzelne Katze spielt am Platz.
+Für Putzen und Getragenwerden gibt es noch
 keine eigenen Animationsgrafiken; dafür erscheinen Sitz- oder Standposen.
 Ein separat bewegtes Spielzeug und die autonome Spielrunde aus dem Konzept sind
 noch nicht integriert.
@@ -66,20 +92,22 @@ swift test
 
 Die automatisierten Tests prüfen die Verhaltenslogik, darunter Bewegung,
 Aktivitätsstufen, Mausjagd und Bildschirmgeometrie sowie das Laden und Timing
-der Animationen. Ein Run-Test vergleicht acht Animationsschritte mit der
-Weltbewegung; weitere Tests prüfen Richtungswechsel an beiden Rändern und das
-Anhalten am horizontalen Mausziel.
+der Animationen. Sie prüfen alle 528 Einzelbilder, die gespeicherte
+Katzenauswahl und das Spielen allein oder mit anderen Katzen. Ein Run-Test
+vergleicht acht Animationsschritte mit der Weltbewegung; weitere Tests prüfen
+Richtungswechsel an beiden Rändern und das Anhalten am horizontalen Mausziel.
 
 Die Tests simulieren nicht den vollständigen App-Timer mit echten Fenstern und
 Bildschirmen und ersetzen keinen Desktoptest. Für den zuletzt vorgenommenen
 Mausjagd-Fix ist noch nicht praktisch bestätigt, ob das gemeldete Rennen auf
-der Stelle insgesamt behoben ist.
+der Stelle insgesamt behoben ist. Ein weiterer Test prüft, dass Katzen beim
+Aufwachen erst mit der Laufanimation ihre horizontale Bewegung beginnen.
 
 ## KAZZ-Konzept und Umsetzungsstand
 
-Das exportierte Konzept und seine Vorschau liegen unter `vonGPT/KAZZ`;
-`KAZZ-Handbuch.html` beschreibt die **Zielversion**, nicht ausschließlich die
-bereits implementierten Funktionen. Die App lädt das Manifest und 352
+Das aktuelle Trio-Konzept und seine Vorschau liegen unter `vonGPT/KAZZ-Trio`;
+`KAZZ-Trio-Handbuch.html` beschreibt die **Zielversion**, nicht ausschließlich
+die bereits implementierten Funktionen. Die App lädt das Manifest und 528
 exportierte 160 × 160 Einzelbilder aus `Sources/CatCore/Resources/KAZZ` als
 SwiftPM-Ressourcen. Links- und Rechtsansichten sind separat gezeichnet und
 werden nicht gespiegelt. Das Manifest liefert Frame-Zahlen, Frame-Dauern,
@@ -92,7 +120,7 @@ Haltedauern und Auswahl der Verhaltensweisen werden von der App gesteuert und
 entsprechen nicht vollständig den Empfehlungen des Handbuchs.
 
 Auch die Mausjagd ist eine vereinfachte Umsetzung: Das Konzept sieht unter
-anderem Abstands- und Richtungswechsel-Schwellen sowie eine Koordination beider
+anderem Abstands- und Richtungswechsel-Schwellen sowie eine Koordination der
 Katzen vor. Diese Regeln und ein separater Schalter zum Deaktivieren der
 automatischen Verfolgung sind noch nicht implementiert.
 

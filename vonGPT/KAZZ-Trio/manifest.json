@@ -1,0 +1,363 @@
+{
+  "size": [
+    160,
+    160
+  ],
+  "pivot": [
+    80,
+    148
+  ],
+  "cats": [
+    "Carlos",
+    "Floki",
+    "Cooky"
+  ],
+  "directions": [
+    "R",
+    "L"
+  ],
+  "clips": {
+    "stand": {
+      "ms": [
+        1000
+      ],
+      "loop": false,
+      "dx": 0,
+      "sheet": "sheets/{cat}/{dir}/stand.png",
+      "frames": "frames/{cat}/{dir}/stand/{i:02}.png"
+    },
+    "walk": {
+      "ms": [
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100
+      ],
+      "loop": true,
+      "dx": 8,
+      "sheet": "sheets/{cat}/{dir}/walk.png",
+      "frames": "frames/{cat}/{dir}/walk/{i:02}.png"
+    },
+    "run": {
+      "ms": [
+        60,
+        60,
+        60,
+        60,
+        60,
+        60,
+        60,
+        60
+      ],
+      "loop": true,
+      "dx": 20,
+      "sheet": "sheets/{cat}/{dir}/run.png",
+      "frames": "frames/{cat}/{dir}/run/{i:02}.png"
+    },
+    "sitDown": {
+      "ms": [
+        85,
+        70,
+        65,
+        65,
+        75,
+        90,
+        120
+      ],
+      "loop": false,
+      "dx": 0,
+      "sheet": "sheets/{cat}/{dir}/sitDown.png",
+      "frames": "frames/{cat}/{dir}/sitDown/{i:02}.png"
+    },
+    "sit": {
+      "ms": [
+        1000
+      ],
+      "loop": false,
+      "dx": 0,
+      "sheet": "sheets/{cat}/{dir}/sit.png",
+      "frames": "frames/{cat}/{dir}/sit/{i:02}.png"
+    },
+    "blink": {
+      "ms": [
+        45,
+        55,
+        80,
+        55,
+        45
+      ],
+      "loop": false,
+      "dx": 0,
+      "sheet": "sheets/{cat}/{dir}/blink.png",
+      "frames": "frames/{cat}/{dir}/blink/{i:02}.png"
+    },
+    "wink": {
+      "ms": [
+        65,
+        65,
+        175,
+        65,
+        65
+      ],
+      "loop": false,
+      "dx": 0,
+      "sheet": "sheets/{cat}/{dir}/wink.png",
+      "frames": "frames/{cat}/{dir}/wink/{i:02}.png"
+    },
+    "lieDown": {
+      "ms": [
+        80,
+        70,
+        70,
+        75,
+        80,
+        95,
+        120
+      ],
+      "loop": false,
+      "dx": 0,
+      "sheet": "sheets/{cat}/{dir}/lieDown.png",
+      "frames": "frames/{cat}/{dir}/lieDown/{i:02}.png"
+    },
+    "loaf": {
+      "ms": [
+        1000
+      ],
+      "loop": false,
+      "dx": 0,
+      "sheet": "sheets/{cat}/{dir}/loaf.png",
+      "frames": "frames/{cat}/{dir}/loaf/{i:02}.png"
+    },
+    "loafBlink": {
+      "ms": [
+        50,
+        70,
+        110,
+        70,
+        50
+      ],
+      "loop": false,
+      "dx": 0,
+      "sheet": "sheets/{cat}/{dir}/loafBlink.png",
+      "frames": "frames/{cat}/{dir}/loafBlink/{i:02}.png"
+    },
+    "doze": {
+      "ms": [
+        140,
+        170,
+        170,
+        190,
+        230,
+        260
+      ],
+      "loop": false,
+      "dx": 0,
+      "sheet": "sheets/{cat}/{dir}/doze.png",
+      "frames": "frames/{cat}/{dir}/doze/{i:02}.png"
+    },
+    "sleep": {
+      "ms": [
+        1000
+      ],
+      "loop": false,
+      "dx": 0,
+      "sheet": "sheets/{cat}/{dir}/sleep.png",
+      "frames": "frames/{cat}/{dir}/sleep/{i:02}.png"
+    },
+    "stretch": {
+      "ms": [
+        90,
+        75,
+        85,
+        110,
+        350,
+        120,
+        100,
+        80,
+        90
+      ],
+      "loop": false,
+      "dx": 0,
+      "sheet": "sheets/{cat}/{dir}/stretch.png",
+      "frames": "frames/{cat}/{dir}/stretch/{i:02}.png"
+    },
+    "play": {
+      "ms": [
+        90,
+        85,
+        115,
+        55,
+        60,
+        65,
+        90,
+        100
+      ],
+      "loop": false,
+      "dx": 0,
+      "sheet": "sheets/{cat}/{dir}/play.png",
+      "frames": "frames/{cat}/{dir}/play/{i:02}.png",
+      "event": {
+        "frame": 4,
+        "name": "hit",
+        "ballCenterRight": [
+          172,
+          132
+        ],
+        "ballCenterLeft": [
+          -12,
+          132
+        ]
+      }
+    },
+    "jump": {
+      "ms": [
+        80,
+        70,
+        65,
+        55,
+        55,
+        55,
+        55,
+        55,
+        55,
+        55,
+        55,
+        55
+      ],
+      "loop": false,
+      "dx": 0,
+      "sheet": "sheets/{cat}/{dir}/jump.png",
+      "frames": "frames/{cat}/{dir}/jump/{i:02}.png"
+    },
+    "land": {
+      "ms": [
+        55,
+        75,
+        90,
+        110
+      ],
+      "loop": false,
+      "dx": 0,
+      "sheet": "sheets/{cat}/{dir}/land.png",
+      "frames": "frames/{cat}/{dir}/land/{i:02}.png"
+    }
+  },
+  "contactsRight": {
+    "walk": [
+      [
+        62,
+        null,
+        122,
+        94
+      ],
+      [
+        54,
+        null,
+        114,
+        null
+      ],
+      [
+        46,
+        82,
+        106,
+        null
+      ],
+      [
+        null,
+        74,
+        98,
+        null
+      ],
+      [
+        null,
+        66,
+        90,
+        126
+      ],
+      [
+        null,
+        58,
+        null,
+        118
+      ],
+      [
+        78,
+        50,
+        null,
+        110
+      ],
+      [
+        70,
+        null,
+        null,
+        102
+      ]
+    ],
+    "run": [
+      [
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        130,
+        null
+      ],
+      [
+        null,
+        null,
+        110,
+        130
+      ],
+      [
+        null,
+        null,
+        90,
+        110
+      ],
+      [
+        82,
+        null,
+        null,
+        null
+      ],
+      [
+        62,
+        82,
+        null,
+        null
+      ],
+      [
+        42,
+        62,
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        null
+      ]
+    ]
+  },
+  "toy": {
+    "sheet": "toy/yarn.png",
+    "size": [
+      48,
+      48
+    ],
+    "pivot": [
+      24,
+      44
+    ],
+    "count": 4
+  }
+}

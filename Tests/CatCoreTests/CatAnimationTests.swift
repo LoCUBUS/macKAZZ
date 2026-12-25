@@ -3,10 +3,10 @@ import CoreFoundation
 @testable import CatCore
 
 final class CatAnimationTests: XCTestCase {
-    func testEveryManifestFrameLoadsForBothCatsAndDirections() throws {
+    func testEveryManifestFrameLoadsForAllCatsAndDirections() throws {
         let sprites = try AssetPackSprites()
         var frameTotal = 0
-        for kind in [CatKind.carlos, .floki] {
+        for kind in CatKind.allCases {
             for animation in CatAnimation.allCases {
                 for facingRight in [false, true] {
                     for index in 0..<sprites.frameCount(for: animation) {
@@ -23,7 +23,7 @@ final class CatAnimationTests: XCTestCase {
                 }
             }
         }
-        XCTAssertEqual(frameTotal, 352)
+        XCTAssertEqual(frameTotal, 528)
     }
 
     func testManifestTimingAndMovementMatchThePublishedClips() throws {
@@ -48,7 +48,7 @@ final class CatAnimationTests: XCTestCase {
 
     func testIdleArtUsesAuthoredLeftAndRightFramesWithoutMirroring() throws {
         let sprites = try AssetPackSprites()
-        for kind in [CatKind.carlos, .floki] {
+        for kind in CatKind.allCases {
             for animation in [CatAnimation.walk, .sit, .play] {
                 let right = sprites.frame(kind: kind, animation: animation, index: 0, facingRight: true)
                 let left = sprites.frame(kind: kind, animation: animation, index: 0, facingRight: false)
@@ -74,6 +74,48 @@ final class CatAnimationTests: XCTestCase {
                 }
             }
         }
+    }
+
+    func testTrioArtworkContainsUpdatedFlokiAndCookyColors() throws {
+        let sprites = try AssetPackSprites()
+        for (kind, expectedColors) in [
+            (CatKind.floki, [UInt32(0x2b2b39), 0x78e567]),
+            (.cooky, [UInt32(0x8fa9ce), 0x314671, 0xffdc59])
+        ] {
+            for facingRight in [false, true] {
+                let frame = sprites.frame(kind: kind, animation: .stand, index: 0, facingRight: facingRight)
+                var bytes = [UInt8](repeating: 0, count: 160 * 160 * 4)
+                try bytes.withUnsafeMutableBytes { pixels in
+                    let context = try XCTUnwrap(CGContext(data: pixels.baseAddress, width: 160, height: 160,
+                        bitsPerComponent: 8, bytesPerRow: 160 * 4, space: CGColorSpaceCreateDeviceRGB(),
+                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+                    frame.draw(in: context)
+                }
+                let colors = Set(stride(from: 0, to: bytes.count, by: 4).compactMap { index -> UInt32? in
+                    guard bytes[index + 3] == 255 else { return nil }
+                    return UInt32(bytes[index]) << 16 | UInt32(bytes[index + 1]) << 8 | UInt32(bytes[index + 2])
+                })
+                for color in expectedColors {
+                    XCTAssertTrue(colors.contains(color), "\(kind) \(facingRight): missing \(color)")
+                }
+            }
+        }
+    }
+
+    func testPlayingAloneDoesNotApproachADisabledCat() throws {
+        let sprites = try AssetPackSprites()
+        var cat = CatState(position: CGPoint(x: 200, y: 0), action: .playing)
+        cat.remaining = 5
+        let floor = CGRect(x: 0, y: 0, width: 1000, height: 0)
+        var animation = CatAnimationController(definitions: sprites.definitions, initialAnimation: .walk)
+        try cat.advanceAnimated(elapsed: 0.1, activity: 3, floor: floor, mouse: .zero,
+                                other: nil, choice: 0, animation: &animation)
+        XCTAssertEqual(cat.position.x, 200)
+        XCTAssertEqual(animation.player.animation, .play)
+        try cat.advanceAnimated(elapsed: 0.1, activity: 3, floor: floor, mouse: .zero,
+                                other: CGPoint(x: 500, y: 0), choice: 0, animation: &animation)
+        XCTAssertGreaterThan(cat.position.x, 200)
+        XCTAssertEqual(animation.player.animation, .walk)
     }
 
     func testPlayerUsesVariableFrameDurationsAndLoops() throws {
@@ -110,6 +152,97 @@ final class CatAnimationTests: XCTestCase {
             XCTAssertEqual(cat.position.x - previousX, 20, accuracy: 0.001)
             XCTAssertEqual(player.frameIndex, (frame + 1) % sprites.frameCount(for: .run))
         }
+    }
+
+    func testWakingBeforeMovingDoesNotMoveInLyingPose() throws {
+        let sprites = try AssetPackSprites()
+        let floor = CGRect(x: 0, y: 0, width: 2000, height: 0)
+        let other = CGPoint(x: 1500, y: 0)
+        for mode in 0..<5 {
+            var cat = CatState(position: CGPoint(x: 500, y: 0), action: .sleeping)
+            var animation = CatAnimationController(definitions: sprites.definitions, initialAnimation: .sleep)
+            if mode == 0 {
+                cat.remaining = 0
+            } else if mode == 1 {
+                cat.applyActivity(5)
+            } else {
+                cat.action = mode == 2 ? .chasing : (mode == 3 ? .walking : .playing)
+                cat.remaining = 8
+            }
+
+            for _ in 0..<11 {
+                let previousX = cat.position.x
+                try cat.advanceAnimated(elapsed: 0.1, activity: 3, floor: floor,
+                                        mouse: other, other: other,
+                                        choice: 190, animation: &animation)
+                XCTAssertEqual(cat.position.x, previousX, accuracy: 0.001, "mode \(mode)")
+                XCTAssertEqual(animation.player.animation, .doze)
+            }
+
+            try cat.advanceAnimated(elapsed: 0.1, activity: 3, floor: floor,
+                                    mouse: other, other: other,
+                                    choice: 190, animation: &animation)
+            let running = mode < 3
+            XCTAssertEqual(animation.player.animation, running ? .run : .walk)
+            let wakeDuration = try XCTUnwrap(sprites.definitions[.doze]).duration
+            let speed = running ? WalkCycle.runSpeed : WalkCycle.speed
+            XCTAssertEqual(cat.position.x, 500 + speed * (1.2 - wakeDuration), accuracy: 0.001)
+        }
+    }
+
+    func testWakingToStandCompletesWithoutMoving() throws {
+        let sprites = try AssetPackSprites()
+        var cat = CatState(position: CGPoint(x: 500, y: 0), action: .standing)
+        cat.remaining = 5
+        var animation = CatAnimationController(definitions: sprites.definitions, initialAnimation: .sleep)
+        let floor = CGRect(x: 0, y: 0, width: 2000, height: 0)
+
+        try cat.advanceAnimated(elapsed: 0.5, activity: 3, floor: floor, mouse: .zero,
+                                other: .zero, choice: 0, animation: &animation)
+        XCTAssertEqual(animation.player.animation, .doze)
+        XCTAssertEqual(cat.position.x, 500)
+        try cat.advanceAnimated(elapsed: 0.7, activity: 3, floor: floor, mouse: .zero,
+                                other: .zero, choice: 0, animation: &animation)
+        XCTAssertEqual(animation.player.animation, .stand)
+        XCTAssertEqual(cat.position.x, 500)
+    }
+
+    func testAnimatedMovementAndChaseArrivalStayInSync() throws {
+        let sprites = try AssetPackSprites()
+        var cat = CatState(position: CGPoint(x: 100, y: 0), action: .running)
+        cat.remaining = 5
+        var animation = CatAnimationController(definitions: sprites.definitions, initialAnimation: .run)
+        let floor = CGRect(x: 0, y: 0, width: 1000, height: 0)
+
+        try cat.advanceAnimated(elapsed: 0.06, activity: 3, floor: floor, mouse: .zero,
+                                other: .zero, choice: 0, animation: &animation)
+        XCTAssertEqual(cat.position.x, 120, accuracy: 0.001)
+        XCTAssertEqual(animation.player.animation, .run)
+
+        cat.action = .chasing
+        try cat.advanceAnimated(elapsed: 0.06, activity: 3, floor: floor,
+                                mouse: CGPoint(x: 130, y: 0), other: .zero,
+                                choice: 0, animation: &animation)
+        XCTAssertEqual(cat.position.x, 130, accuracy: 0.001)
+        XCTAssertEqual(cat.action, .standing)
+        XCTAssertEqual(animation.player.animation, .stand)
+    }
+
+    func testWakingAtEdgeDoesNotTurnUntilMovementStarts() throws {
+        let sprites = try AssetPackSprites()
+        let floor = CGRect(x: 0, y: 0, width: 500, height: 0)
+        var cat = CatState(position: CGPoint(x: floor.maxX, y: 0), action: .running)
+        cat.remaining = 5
+        var animation = CatAnimationController(definitions: sprites.definitions, initialAnimation: .sleep)
+
+        try cat.advanceAnimated(elapsed: 0.5, activity: 3, floor: floor, mouse: .zero,
+                                other: .zero, choice: 0, animation: &animation)
+        XCTAssertEqual(cat.position.x, floor.maxX)
+        XCTAssertTrue(cat.facingRight)
+        try cat.advanceAnimated(elapsed: 0.7, activity: 3, floor: floor, mouse: .zero,
+                                other: .zero, choice: 0, animation: &animation)
+        XCTAssertEqual(animation.player.animation, .run)
+        XCTAssertFalse(cat.facingRight)
     }
 
     func testControllerUsesSitDownAndDozeTransitions() throws {

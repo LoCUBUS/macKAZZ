@@ -40,7 +40,7 @@ public struct AssetPackSprites {
         let manifest = try JSONDecoder().decode(Manifest.self, from: data)
         guard manifest.size == [CatArtDirection.frameWidth, CatArtDirection.frameHeight],
               manifest.pivot == [CatArtDirection.anchorX, CatArtDirection.anchorY],
-              manifest.cats == ["Carlos", "Floki"],
+              manifest.cats == CatKind.allCases.map(\.rawValue),
               manifest.directions == ["R", "L"] else {
             throw CatSpriteError.invalidManifest
         }
@@ -61,8 +61,8 @@ public struct AssetPackSprites {
         }
 
         var result: [CatKind: [CatAnimation: [[CatSpriteFrame]]]] = [:]
-        for kind in [CatKind.carlos, .floki] {
-            let character = kind == .carlos ? "Carlos" : "Floki"
+        for kind in CatKind.allCases {
+            let character = kind.rawValue
             var animations: [CatAnimation: [[CatSpriteFrame]]] = [:]
             for animation in CatAnimation.allCases {
                 let count = definitions[animation]!.frameDurations.count

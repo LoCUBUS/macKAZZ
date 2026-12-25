@@ -1,7 +1,7 @@
 import Foundation
 
-public enum CatKind {
-    case carlos, floki
+public enum CatKind: String, CaseIterable {
+    case carlos = "Carlos", floki = "Floki", cooky = "Cooky"
 
     fileprivate var colors: [Character: UInt32] {
         switch self {
@@ -11,6 +11,9 @@ public enum CatKind {
         case .floki:
             return ["O": 0x101018, "a": 0x292a37, "s": 0x20202c, "h": 0x3a3a4c,
                     "E": 0xa6c86a, "N": 0x4a3a44, "Y": 0x9b6fb8]
+        case .cooky:
+            return ["O": 0x314671, "a": 0x8fa9ce, "s": 0x314671, "h": 0xcbdcf0,
+                    "E": 0xffdc59, "N": 0xc88786, "Y": 0x9b6fb8]
         }
     }
 }

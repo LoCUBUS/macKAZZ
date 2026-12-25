@@ -82,23 +82,29 @@ public struct CatAnimationPlayer {
         return .queued
     }
 
-    public mutating func advance(by delta: TimeInterval) throws {
+    @discardableResult
+    public mutating func advance(by delta: TimeInterval) throws -> TimeInterval {
         guard delta.isFinite && delta >= 0 else { throw AnimationAdvanceError.invalidElapsedTime }
         var remaining = delta
+        var movingTime: TimeInterval = 0
         while true {
             let definition = definitions[animation]!
-            guard definition.frameDurations.count > 1 else { return }
+            let isMoving = animation == .walk || animation == .run
+            guard definition.frameDurations.count > 1 else {
+                return movingTime + (isMoving ? remaining : 0)
+            }
             let duration = definition.duration
             if definition.loops {
                 elapsed = (elapsed + remaining.truncatingRemainder(dividingBy: duration))
                     .truncatingRemainder(dividingBy: duration)
-                return
+                return movingTime + (isMoving ? remaining : 0)
             }
             let untilEnd = duration - elapsed
             if remaining < untilEnd {
                 elapsed += remaining
-                return
+                return movingTime + (isMoving ? remaining : 0)
             }
+            if isMoving { movingTime += untilEnd }
             remaining -= untilEnd
             elapsed = 0
             reversed = false
@@ -119,5 +125,6 @@ public enum CatArtDirection {
     public static let anchorY = 148
 
     public static let carlosSwatches: [UInt32] = [0xaba6a0, 0x48434b, 0xffe5c4, 0xc9e581]
-    public static let flokiSwatches: [UInt32] = [0x2b2b39, 0x535368, 0xffd566, 0x64edda]
+    public static let flokiSwatches: [UInt32] = [0x2b2b39, 0x535368, 0x78e567]
+    public static let cookySwatches: [UInt32] = [0x8fa9ce, 0x314671, 0xffdc59]
 }
