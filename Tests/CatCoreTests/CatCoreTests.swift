@@ -2,6 +2,148 @@ import XCTest
 @testable import CatCore
 
 final class CatCoreTests: XCTestCase {
+    func testAvailableFloorRespectsOtherCatsAndActualLanes() {
+        let floor = CGRect(x: -500, y: 0, width: 1000, height: 0)
+        let position = CGPoint(x: 0, y: 0)
+        XCTAssertEqual(availableFloor(for: position, on: floor, avoiding: []), floor)
+        XCTAssertEqual(availableFloor(for: position, on: floor,
+                                      avoiding: [CGPoint(x: -300, y: 0), CGPoint(x: 400, y: 0)]),
+                       CGRect(x: -140, y: 0, width: 380, height: 0))
+        XCTAssertNil(availableFloor(for: position, on: floor, avoiding: [CGPoint(x: 100, y: 0)]))
+        XCTAssertEqual(availableFloor(for: position, on: floor, avoiding: [CGPoint(x: 100, y: 200)]), floor)
+    }
+
+    func testMouseChaseHysteresisDirectionAndTimeout() {
+        var chase = MouseChase()
+        chase.observe(.zero, elapsed: 0)
+        chase.observe(CGPoint(x: 1, y: 0), elapsed: 0.01)
+        XCTAssertEqual(chase.action(position: 0, target: 45, facingRight: true, elapsed: 0.01).0, .standing)
+        XCTAssertEqual(chase.action(position: 0, target: 47, facingRight: true, elapsed: 0.01).0, .following)
+        XCTAssertEqual(chase.action(position: 0, target: 231, facingRight: true, elapsed: 0.01).0, .chasing)
+        XCTAssertEqual(chase.action(position: 0, target: 150, facingRight: true, elapsed: 0.01).0, .chasing)
+        XCTAssertEqual(chase.action(position: 0, target: 139, facingRight: true, elapsed: 0.01).0, .following)
+        XCTAssertEqual(chase.action(position: 0, target: -100, facingRight: true, elapsed: 0.06).0, .standing)
+        let reversed = chase.action(position: 0, target: -100, facingRight: true, elapsed: 0.06)
+        XCTAssertEqual(reversed.0, .following)
+        XCTAssertFalse(reversed.1)
+        XCTAssertEqual(chase.action(position: 0, target: 29, facingRight: false, elapsed: 0.01).0, .standing)
+        chase.observe(CGPoint(x: 1, y: 0), elapsed: 4)
+        XCTAssertFalse(chase.isActive)
+    }
+
+    func testYarnBallHopRollingAndLargeTickAtEdge() throws {
+        var ball = YarnBall(x: 100, limits: 0...1000)
+        ball.hit(facingRight: true)
+        try ball.advance(elapsed: 0.315)
+        XCTAssertEqual(ball.x, 204.265, accuracy: 0.0001)
+        XCTAssertEqual(ball.height, 0, accuracy: 0.0001)
+        try ball.advance(elapsed: 0.1)
+        XCTAssertEqual(ball.x, 217.565, accuracy: 0.0001)
+
+        var large = YarnBall(x: 100, limits: 0...180)
+        var small = large
+        large.hit(facingRight: true)
+        small.hit(facingRight: true)
+        try large.advance(elapsed: 0.8)
+        for _ in 0..<80 { try small.advance(elapsed: 0.01) }
+        XCTAssertEqual(large.x, small.x, accuracy: 0.0001)
+        XCTAssertEqual(large.frame, small.frame)
+        XCTAssertLessThan(large.x, 180)
+
+        var left = YarnBall(x: 500, limits: 0...1000)
+        left.hit(facingRight: false)
+        try left.advance(elapsed: 0.01)
+        XCTAssertEqual(left.frame, 0)
+        try left.advance(elapsed: 0.01)
+        XCTAssertEqual(left.frame, 3)
+    }
+
+    func testYarnRoundRespondsOnceToHitAndCanPlayAgain() throws {
+        let sprites = try AssetPackSprites()
+        var round = YarnRoundState(floor: CGRect(x: 0, y: 0, width: 1000, height: 0),
+                                   target: 200, ballX: 292, strikes: 2)
+        var player = CatAnimationPlayer(definitions: sprites.definitions, initialAnimation: .play)
+        round.beginStrike(catX: 200, facingRight: true, event: sprites.playEvent)
+        let beforeHit = try player.advanceDetailed(by: 0.344)
+        try round.advance(events: beforeHit.events, elapsed: 0.344, facingRight: true)
+        XCTAssertFalse(round.ball.isMoving)
+        let hit = try player.advanceDetailed(by: 0.001)
+        try round.advance(events: hit.events, elapsed: 0.001, facingRight: true)
+        XCTAssertTrue(round.ball.isMoving)
+        XCTAssertEqual(round.ball.x, 292, accuracy: 0.0001)
+        XCTAssertEqual(round.strikesLeft, 1)
+        try round.advance(events: hit.events, elapsed: 0, facingRight: true)
+        XCTAssertEqual(round.strikesLeft, 1)
+
+        let rest = try player.advanceDetailed(by: 0.315)
+        try round.advance(events: rest.events, elapsed: 0.315, facingRight: true)
+        try round.advance(events: [], elapsed: 2, facingRight: true)
+        XCTAssertEqual(round.stage, .rolling)
+        XCTAssertFalse(round.ball.isMoving)
+        XCTAssertTrue(round.prepareNextStrike(catX: 200, event: sprites.playEvent, shouldJump: true))
+        XCTAssertEqual(round.stage, .jumping)
+        var jumping = CatAnimationController(definitions: sprites.definitions)
+        let jumpEvents = try jumping.advanceDetailed(action: .jumping, elapsed: 1.2)
+        XCTAssertTrue(jumpEvents.events.contains {
+            if case .completed(.land, _) = $0 { return true }
+            return false
+        })
+        round.finishJump()
+        XCTAssertEqual(round.stage, .approaching)
+        let next = round.target
+        round.beginStrike(catX: next, facingRight: true, event: sprites.playEvent)
+        player.start(.play)
+        let second = try player.advanceDetailed(by: 0.66)
+        try round.advance(events: second.events, elapsed: 0.66, facingRight: true)
+        try round.advance(events: [], elapsed: 2, facingRight: true)
+        XCTAssertEqual(round.strikesLeft, 0)
+        XCTAssertFalse(round.prepareNextStrike(catX: next, event: sprites.playEvent))
+    }
+
+    func testCatAndYarnRoundAdvanceTogetherWithoutReturningToStart() throws {
+        let sprites = try AssetPackSprites()
+        let floor = CGRect(x: 0, y: 0, width: 1000, height: 0)
+        var cat = CatState(position: CGPoint(x: 200, y: 0), action: .toying)
+        cat.remaining = 60
+        var animation = CatAnimationController(definitions: sprites.definitions)
+        var round = YarnRoundState(floor: floor, target: 232, ballX: 324, strikes: 1)
+        var lastX: CGFloat = round.ball.x
+        var sawHit = false
+        for _ in 0..<240 {
+            if round.stage == .approaching && cat.action == .standing {
+                cat.facingRight = round.ball.x > cat.position.x
+                cat.action = .playing
+                cat.remaining = 60
+                round.beginStrike(catX: cat.position.x, facingRight: cat.facingRight, event: sprites.playEvent)
+            }
+            let result = try cat.advanceAnimated(elapsed: 1.0 / 60, activity: 3, floor: floor,
+                                                 mouse: CGPoint(x: round.target, y: 0), other: nil,
+                                                 choice: 1, animation: &animation)
+            try round.advance(events: result.events, elapsed: 1.0 / 60, facingRight: cat.facingRight)
+            if round.ball.isMoving || sawHit {
+                sawHit = true
+                XCTAssertGreaterThanOrEqual(round.ball.x, lastX - 0.0001)
+            }
+            lastX = round.ball.x
+            if sawHit && round.stage == .rolling && !round.ball.isMoving { break }
+        }
+        XCTAssertTrue(sawHit)
+        XCTAssertGreaterThan(round.ball.x, 450)
+    }
+
+    func testYarnUsesBallBoundaryRatherThanCatAnchorBoundary() throws {
+        let sprites = try AssetPackSprites()
+        var round = YarnRoundState(floor: CGRect(x: 0, y: 0, width: 500, height: 0),
+                                   target: 283, ballX: 375, strikes: 1, ballLimits: -60...560)
+        var player = CatAnimationPlayer(definitions: sprites.definitions, initialAnimation: .play)
+        round.beginStrike(catX: 283, facingRight: true, event: sprites.playEvent)
+        let events = try player.advanceDetailed(by: 0.66)
+        try round.advance(events: events.events, elapsed: 0.66, facingRight: true)
+        try round.advance(events: [], elapsed: 2, facingRight: true)
+        XCTAssertGreaterThan(round.ball.x, 500)
+        XCTAssertLessThan(round.ball.x, 560)
+    }
+
     func testCatSelectionPersistsIndependentChoicesIncludingNone() throws {
         let suite = "de.locubus.macKAZZ.tests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

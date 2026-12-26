@@ -9,16 +9,44 @@ public struct CatAnimationDefinition: Equatable {
     public let frameDurations: [TimeInterval]
     public let loops: Bool
     public let horizontalStep: CGFloat
+    public let event: CatAnimationEventDefinition?
 
     public var duration: TimeInterval {
         frameDurations.reduce(0, +)
     }
 
-    public init(frameDurations: [TimeInterval], loops: Bool, horizontalStep: CGFloat) {
+    public init(frameDurations: [TimeInterval], loops: Bool, horizontalStep: CGFloat,
+                event: CatAnimationEventDefinition? = nil) {
         self.frameDurations = frameDurations
         self.loops = loops
         self.horizontalStep = horizontalStep
+        self.event = event
     }
+}
+
+public struct CatAnimationEventDefinition: Equatable {
+    public let frame: Int
+    public let name: String
+    public let ballCenterRight: CGPoint
+    public let ballCenterLeft: CGPoint
+
+    public init(frame: Int, name: String, ballCenterRight: CGPoint, ballCenterLeft: CGPoint) {
+        self.frame = frame
+        self.name = name
+        self.ballCenterRight = ballCenterRight
+        self.ballCenterLeft = ballCenterLeft
+    }
+}
+
+public enum CatAnimationEvent: Equatable {
+    case frame(animation: CatAnimation, index: Int, offset: TimeInterval)
+    case named(String, offset: TimeInterval)
+    case completed(CatAnimation, offset: TimeInterval)
+}
+
+public struct CatAnimationAdvance {
+    public var events: [CatAnimationEvent] = []
+    public var movingTime: TimeInterval = 0
 }
 
 public enum AnimationRequestResult: Equatable {
@@ -39,33 +67,33 @@ public struct CatAnimationPlayer {
     private let definitions: [CatAnimation: CatAnimationDefinition]
     private var elapsed: TimeInterval = 0
     private var reversed = false
+    public private(set) var frameIndex: Int = 0
 
     public init(definitions: [CatAnimation: CatAnimationDefinition], initialAnimation: CatAnimation = .stand) {
         self.definitions = definitions
         animation = initialAnimation
     }
 
-    public var frameIndex: Int {
+    public var timeUntilCompletion: TimeInterval? {
         let definition = definitions[animation]!
-        let indices = reversed
-            ? Array(definition.frameDurations.indices.reversed())
-            : Array(definition.frameDurations.indices)
-        var elapsed = self.elapsed
-        for index in indices {
-            let duration = definition.frameDurations[index]
-            if elapsed < duration {
-                return index
-            }
-            elapsed -= duration
-        }
-        return indices.last ?? 0
+        guard !definition.loops, definition.frameDurations.count > 1 else { return nil }
+        let remaining = reversed ? 0...frameIndex : frameIndex...(definition.frameDurations.count - 1)
+        return remaining.reduce(-elapsed) { $0 + definition.frameDurations[$1] }
     }
 
-    public mutating func start(_ next: CatAnimation, reversed: Bool = false) {
+    public func horizontalStep(for animation: CatAnimation) -> CGFloat {
+        definitions[animation]!.horizontalStep
+    }
+
+    public mutating func start(_ next: CatAnimation, reversed: Bool = false, skipFirstFrame: Bool = false) {
         animation = next
         queuedAnimation = nil
         elapsed = 0
         self.reversed = reversed
+        frameIndex = reversed ? definitions[next]!.frameDurations.count - 1 : 0
+        if skipFirstFrame && definitions[next]!.frameDurations.count > 1 {
+            frameIndex += reversed ? -1 : 1
+        }
     }
 
     @discardableResult
@@ -84,37 +112,55 @@ public struct CatAnimationPlayer {
 
     @discardableResult
     public mutating func advance(by delta: TimeInterval) throws -> TimeInterval {
+        try advanceDetailed(by: delta).movingTime
+    }
+
+    public mutating func advanceDetailed(by delta: TimeInterval) throws -> CatAnimationAdvance {
         guard delta.isFinite && delta >= 0 else { throw AnimationAdvanceError.invalidElapsedTime }
+        var result = CatAnimationAdvance()
         var remaining = delta
-        var movingTime: TimeInterval = 0
-        while true {
+        var offset: TimeInterval = 0
+        while remaining > 0 {
             let definition = definitions[animation]!
             let isMoving = animation == .walk || animation == .run
-            guard definition.frameDurations.count > 1 else {
-                return movingTime + (isMoving ? remaining : 0)
+            if definition.frameDurations.count == 1 {
+                if isMoving { result.movingTime += remaining }
+                break
             }
-            let duration = definition.duration
-            if definition.loops {
-                elapsed = (elapsed + remaining.truncatingRemainder(dividingBy: duration))
-                    .truncatingRemainder(dividingBy: duration)
-                return movingTime + (isMoving ? remaining : 0)
-            }
-            let untilEnd = duration - elapsed
-            if remaining < untilEnd {
-                elapsed += remaining
-                return movingTime + (isMoving ? remaining : 0)
-            }
-            if isMoving { movingTime += untilEnd }
-            remaining -= untilEnd
+            let untilBoundary = definition.frameDurations[frameIndex] - elapsed
+            let consumed = min(remaining, untilBoundary)
+            if isMoving { result.movingTime += consumed }
+            elapsed += consumed
+            remaining -= consumed
+            offset += consumed
+            guard elapsed + 1e-10 >= definition.frameDurations[frameIndex] else { break }
             elapsed = 0
-            reversed = false
-            if animation == .jump {
-                animation = .land
+            let nextIndex = frameIndex + (reversed ? -1 : 1)
+            if definition.frameDurations.indices.contains(nextIndex) {
+                frameIndex = nextIndex
+            } else if definition.loops {
+                frameIndex = reversed ? definition.frameDurations.count - 1 : 0
             } else {
-                animation = queuedAnimation ?? .stand
-                queuedAnimation = nil
+                let completed = animation
+                let next = completed == .jump ? CatAnimation.land : (queuedAnimation ?? .stand)
+                result.events.append(.completed(completed, offset: offset))
+                animation = next
+                frameIndex = 0
+                reversed = false
+                if completed != .jump {
+                    queuedAnimation = nil
+                }
+                continue
+            }
+            result.events.append(.frame(animation: animation, index: frameIndex, offset: offset))
+            if let event = definition.event, event.frame == frameIndex {
+                result.events.append(.named(event.name, offset: offset))
+            }
+            if remaining < 1e-12 {
+                remaining = 0
             }
         }
+        return result
     }
 }
 

@@ -2,7 +2,7 @@
 
 Carlos, Floki und Cooky bringen als kleine Pixelkatzen Leben auf den macOS-Desktop.
 Die native App läuft in der Menüleiste und lässt die Katzen laufen, schlafen,
-miteinander spielen und den Mauszeiger jagen.
+mit einem Wollknäuel spielen und den Mauszeiger verfolgen.
 
 ## Das sind Carlos, Floki und Cooky
 
@@ -58,13 +58,19 @@ auch beenden.
   Auswahl sind Carlos und Floki aktiv, Cooky kann zugeschaltet werden.
 - **Aktivität:** Fünf Stufen von ruhig bis hyperaktiv; beim ersten Start ist
   Stufe 3 eingestellt. Die Einstellung wird gespeichert und beeinflusst die
-  Auswahl und Dauer der Verhaltensweisen. Gehen und Rennen bewegen sich passend
-  zu den Sprites mit 80 beziehungsweise rund 333 Punkten pro Sekunde.
-- **Mit Mauszeiger spielen:** Die aktiven Katzen verfolgen den Zeiger für höchstens
-  acht Sekunden; auch selbstständig beginnen sie gelegentlich eine Mausjagd.
-  Sie folgen seiner horizontalen Position auf ihrer jeweiligen Laufbahn und
-  wechseln beim Erreichen des erreichbaren X-Ziels in die Standpose. Eine bereits
-  beendete Mausjagd wird bei erneuter Mausbewegung nicht automatisch fortgesetzt.
+  Auswahl und Dauer der Verhaltensweisen. Die horizontalen Schritte erfolgen
+  gemeinsam mit den Animationsbildern: im Mittel 80 Punkte pro Sekunde beim
+  Gehen und rund 333 beim Rennen.
+- **Mausverfolgung:** Standardmäßig aktiviert und gespeichert. Bei Mausbewegung
+  kann eine wache Katze dem Zeiger auf einer vorhandenen Standfläche folgen;
+  nach vier Sekunden ohne Mausbewegung kehrt sie zur Routine zurück. Die
+  Geschwindigkeit und das Anhalten hängen vom Abstand ab. Andere Katzen warten,
+  während eine Katze verfolgt. Ist der Schalter aus, ist auch **Mit Mauszeiger
+  spielen** deaktiviert.
+- **Wollknäuel-Spielrunden:** Standardmäßig aktiviert und gespeichert. Bei
+  ausreichendem Platz beginnt nach zufällig 45–120 Sekunden eine gemeinsame
+  Spielrunde mit einer wachen Katze. Ziehen oder Ausschalten beendet eine
+  laufende Runde sofort. Es gibt höchstens ein Wollknäuel gleichzeitig.
 - **Anklicken und ziehen:** Eine Katze mit der Maus aufnehmen und absetzen.
   Transparente Bildbereiche sollen Klicks zur darunterliegenden App durchlassen.
 - **Fenster als Landeplätze:** Optional aktivieren und eine Katze nahe einer
@@ -74,15 +80,13 @@ auch beenden.
 - **Beim Anmelden starten:** Optional über macOS verwaltet. macOS kann eine
   Bestätigung in den Systemeinstellungen verlangen.
 
-Die Katzen können zwischen waagerecht angrenzenden Bildschirmen wechseln; das
-Verhalten hängt von der Bildschirmkonfiguration ab.
+Die Katzen können zwischen waagerecht angrenzenden Bildschirmen mit gleicher
+sichtbarer Bodenhöhe wechseln; andere Bildschirmkanten bilden eine Grenze.
 Sie sitzen, stehen, liegen, schlafen, blinzeln und strecken sich. Gelegentlich
-rennen, springen oder spielen sie. Beim gemeinsamen Spielen orientieren sie sich
-an der jeweils nächsten aktiven Katze; eine einzelne Katze spielt am Platz.
-Für Putzen und Getragenwerden gibt es noch
-keine eigenen Animationsgrafiken; dafür erscheinen Sitz- oder Standposen.
-Ein separat bewegtes Spielzeug und die autonome Spielrunde aus dem Konzept sind
-noch nicht integriert.
+rennen und springen sie. Für Putzen und Getragenwerden gibt es keine eigenen
+Animationsgrafiken; dafür erscheinen Sitz- oder Standposen. Bei aktivierter
+macOS-Einstellung **Bewegung reduzieren** zeigt die App nur Stand-, Sitz- und
+Liegeposen; Mausverfolgung und Spielzeug sind vorübergehend ausgesetzt.
 
 ## Tests
 
@@ -90,18 +94,11 @@ noch nicht integriert.
 swift test
 ```
 
-Die automatisierten Tests prüfen die Verhaltenslogik, darunter Bewegung,
-Aktivitätsstufen, Mausjagd und Bildschirmgeometrie sowie das Laden und Timing
-der Animationen. Sie prüfen alle 528 Einzelbilder, die gespeicherte
-Katzenauswahl und das Spielen allein oder mit anderen Katzen. Ein Run-Test
-vergleicht acht Animationsschritte mit der Weltbewegung; weitere Tests prüfen
-Richtungswechsel an beiden Rändern und das Anhalten am horizontalen Mausziel.
-
-Die Tests simulieren nicht den vollständigen App-Timer mit echten Fenstern und
-Bildschirmen und ersetzen keinen Desktoptest. Für den zuletzt vorgenommenen
-Mausjagd-Fix ist noch nicht praktisch bestätigt, ob das gemeldete Rennen auf
-der Stelle insgesamt behoben ist. Ein weiterer Test prüft, dass Katzen beim
-Aufwachen erst mit der Laufanimation ihre horizontale Bewegung beginnen.
+Die automatisierten Tests prüfen unter anderem alle 528 Katzenbilder, das
+Manifest, Framewechsel und Fußkontakte, Ruheübergänge, Bewegungen in ganzen
+Schritten, Maus-Hysterese, Trefferzeitpunkt und Ballphysik. Sie simulieren
+nicht den vollständigen App-Timer mit echten Fenstern und Bildschirmen und
+ersetzen keinen Desktoptest.
 
 ## KAZZ-Konzept und Umsetzungsstand
 
@@ -115,21 +112,25 @@ Schleifen und Schrittweiten; der Sprite-Anker liegt bei (80, 148).
 
 Walk legt 64 Punkte in 800 ms zurück, Run 160 Punkte in 480 ms. Die Sprung- und
 Lande-Frames enthalten die Höhe bereits im Bild; zusätzliche horizontale Bewegung
-gibt es dabei nicht. Für Sitzen, Liegen und Schlafen sind Übergänge vorhanden;
-Haltedauern und Auswahl der Verhaltensweisen werden von der App gesteuert und
-entsprechen nicht vollständig den Empfehlungen des Handbuchs.
-
-Auch die Mausjagd ist eine vereinfachte Umsetzung: Das Konzept sieht unter
-anderem Abstands- und Richtungswechsel-Schwellen sowie eine Koordination der
-Katzen vor. Diese Regeln und ein separater Schalter zum Deaktivieren der
-automatischen Verfolgung sind noch nicht implementiert.
+gibt es dabei nicht. Übergänge zwischen Stehen, Sitzen, Liegen und Schlafen
+werden vorwärts beziehungsweise rückwärts abgespielt. Das Spielzeug wird in
+einem eigenen, klickdurchlässigen Panel gezeichnet; der Pfotenhieb löst den
+Treffer über das Manifest aus.
 
 In einem früheren Entwicklungsstand wurden unter anderem Pause, Ziehen,
 transparente Klickbereiche, Fenster-Landeplätze, Mausjagd, Anmeldestart,
 Vollbild und ein Wechsel zwischen zwei Monitoren manuell geprüft. Diese
-Prüfungen ersetzen keinen Desktoptest mit den neuen Grafiken. Der automatische
-Monitorwechsel ist nur für waagerecht angrenzende Bildschirme vorgesehen und
-kann je nach macOS-Konfiguration und Spaces variieren.
+Prüfungen ersetzen keine vollständige Desktop-Abnahme der aktuellen Änderungen. Der
+Monitorwechsel ist nur für waagerecht angrenzende Bildschirme gleicher
+Bodenhöhe vorgesehen und kann je nach macOS-Konfiguration und Spaces variieren.
+Systemschlaf und Wechsel der aktiven Benutzersitzung pausieren die Zeituhr;
+eine zuverlässige Erkennung jedes verdeckten Desktops oder Sperrzustands ist
+nicht zugesichert.
+
+Für den aktuellen Stand wurden Mausverfolgung und eine Wollknäuelrunde mit
+einer separaten Test-App auf dem Desktop beobachtet. Randfälle mit mehreren
+Monitoren, Fensterkanten, Spaces und reduzierter Bewegung sind dabei nicht
+vollständig visuell abgenommen worden.
 
 ## Datenschutz
 

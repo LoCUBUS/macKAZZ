@@ -65,7 +65,7 @@ public enum CatSprite {
 
     private static func pose(for action: CatAction) -> SpritePose {
         switch action {
-        case .standing, .walking: return .walk
+        case .standing, .walking, .following, .toying: return .walk
         case .running, .chasing: return .run
         case .jumping: return .leap
         case .playing: return .pounce

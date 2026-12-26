@@ -2,6 +2,24 @@ import AppKit
 import CatCore
 import ServiceManagement
 
+private final class YarnView: NSView {
+    let frames: [CGImage]
+    var index = 0
+
+    init(frames: [CGImage]) {
+        self.frames = frames
+        super.init(frame: NSRect(x: 0, y: 0, width: 48, height: 48))
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        context.interpolationQuality = .none
+        context.draw(frames[index], in: bounds)
+    }
+}
+
 private final class CatView: NSView {
     let kind: CatKind
     let sprites: AssetPackSprites
@@ -95,7 +113,7 @@ private final class Cat {
     }
 
     func advance(elapsed: TimeInterval, activity: Int, floor: CGRect, mouse: CGPoint, other: CGPoint?,
-                 choice: Int, walkSpeed: CGFloat, runSpeed: CGFloat) throws {
+                 choice: Int, walkSpeed: CGFloat, runSpeed: CGFloat) throws -> CatAnimationAdvance {
         try state.advanceAnimated(elapsed: elapsed, activity: activity, floor: floor, mouse: mouse,
                                   other: other, choice: choice, animation: &animation,
                                   walkSpeed: walkSpeed, runSpeed: runSpeed)
@@ -104,11 +122,20 @@ private final class Cat {
     func selectAnimation(other: CGPoint?) {
         animation.select(action: state.action, approachingPlaymate: state.isApproaching(other))
     }
+
+    func forceStatic() {
+        animation.forceStatic(action: state.action)
+    }
 }
 
 private struct Ledge {
     let id: CGWindowID
     let rect: CGRect
+}
+
+private struct YarnRound {
+    let cat: Cat
+    var game: YarnRoundState
 }
 
 private final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -122,6 +149,17 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
     private var ledges: [Ledge] = []
     private var ledgeRefresh = Date.distantPast
     private var paused = false
+    private var sessionActive = true
+    private var mouseEnabled = UserDefaults.standard.object(forKey: "mouseEnabled") as? Bool ?? true
+    private var yarnEnabled = UserDefaults.standard.object(forKey: "yarnEnabled") as? Bool ?? true
+    private var mouseChase = MouseChase()
+    private weak var chasingCat: Cat?
+    private var mouseWakeTime: TimeInterval = 0
+    private var reducedMotion = false
+    private var yarn: YarnRound?
+    private var nextYarn = Double.random(in: 45...120)
+    private var yarnPanel: NSPanel?
+    private var yarnView: YarnView?
     private var activity = UserDefaults.standard.object(forKey: "activity") == nil
         ? 3 : min(5, max(1, UserDefaults.standard.integer(forKey: "activity")))
     private var useWindows = UserDefaults.standard.bool(forKey: "useWindows")
@@ -140,6 +178,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.terminate(nil)
             return
         }
+        reducedMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let visible = screen.visibleFrame
         let sprites: AssetPackSprites
         do {
@@ -160,8 +199,26 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             case .cooky: (offset, action) = (-210, .standing)
             }
             let position = clampedAnchor(CGPoint(x: visible.midX + offset, y: visible.minY), in: visible)
-            return Cat(kind: kind, state: CatState(position: position, action: action), sprites: sprites)
+            var state = CatState(position: position, action: action, kind: kind)
+            switch kind {
+            case .carlos: state.remaining = Double.random(in: 6...14)
+            case .floki: state.remaining = Double.random(in: 8...30)
+            case .cooky: state.remaining = Double.random(in: 5...12)
+            }
+            return Cat(kind: kind, state: state, sprites: sprites)
         }
+        let ballView = YarnView(frames: sprites.toyFrames)
+        let ballPanel = NSPanel(contentRect: ballView.frame, styleMask: [.borderless, .nonactivatingPanel],
+                                backing: .buffered, defer: false)
+        ballPanel.isOpaque = false
+        ballPanel.backgroundColor = .clear
+        ballPanel.hasShadow = false
+        ballPanel.ignoresMouseEvents = true
+        ballPanel.level = .floating
+        ballPanel.collectionBehavior = [.canJoinAllSpaces, .fullScreenNone, .ignoresCycle]
+        ballPanel.contentView = ballView
+        yarnView = ballView
+        yarnPanel = ballPanel
         for cat in cats {
             cat.view.onDrag = { [weak self, weak cat] point, finished in
                 guard let self, let cat else { return }
@@ -175,6 +232,15 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         rebuildMenu()
         NotificationCenter.default.addObserver(self, selector: #selector(screensChanged),
                                                name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        let workspace = NSWorkspace.shared.notificationCenter
+        workspace.addObserver(self, selector: #selector(suspendSession),
+                              name: NSWorkspace.willSleepNotification, object: nil)
+        workspace.addObserver(self, selector: #selector(resumeSession),
+                              name: NSWorkspace.didWakeNotification, object: nil)
+        workspace.addObserver(self, selector: #selector(suspendSession),
+                              name: NSWorkspace.sessionDidResignActiveNotification, object: nil)
+        workspace.addObserver(self, selector: #selector(resumeSession),
+                              name: NSWorkspace.sessionDidBecomeActiveNotification, object: nil)
         startTimer()
     }
 
@@ -190,7 +256,12 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.removeAllItems()
         addItem(paused ? "Fortsetzen" : "Pause", #selector(togglePause))
         let chase = addItem("Mit Mauszeiger spielen", #selector(startChase))
-        chase.isEnabled = !paused && !activeCats.isEmpty
+        chase.isEnabled = !paused && mouseEnabled && !activeCats.isEmpty &&
+            !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let mouse = addItem("Mausverfolgung", #selector(toggleMouse))
+        mouse.state = mouseEnabled ? .on : .off
+        let toy = addItem("Wollknäuel-Spielrunden", #selector(toggleYarn))
+        toy.state = yarnEnabled ? .on : .off
         let catsItem = NSMenuItem(title: "Katzen", action: nil, keyEquivalent: "")
         let catsMenu = NSMenu(title: "Katzen")
         for kind in CatKind.allCases {
@@ -241,6 +312,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func changeActivity(_ sender: NSSlider) {
         activity = sender.integerValue
         UserDefaults.standard.set(activity, forKey: "activity")
+        endYarn()
         let active = activeCats
         for cat in active {
             cat.state.applyActivity(activity)
@@ -251,10 +323,30 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func startChase() {
-        for cat in activeCats where cat.state.action != .dragging {
-            cat.state.action = .chasing
-            cat.state.remaining = 8
+        guard mouseEnabled else { return }
+        mouseChase.start()
+    }
+
+    @objc private func toggleMouse() {
+        mouseEnabled.toggle()
+        UserDefaults.standard.set(mouseEnabled, forKey: "mouseEnabled")
+        if !mouseEnabled {
+            mouseChase.stop()
+            for cat in cats where cat.state.action == .chasing || cat.state.action == .following {
+                cat.state.action = .standing
+                cat.state.remaining = 2
+                cat.forceStatic()
+                cat.display()
+            }
         }
+        rebuildMenu()
+    }
+
+    @objc private func toggleYarn() {
+        yarnEnabled.toggle()
+        UserDefaults.standard.set(yarnEnabled, forKey: "yarnEnabled")
+        if !yarnEnabled { endYarn() }
+        rebuildMenu()
     }
 
     @objc private func toggleCat(_ sender: NSMenuItem) {
@@ -269,6 +361,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             cat.display()
             cat.panel.orderFrontRegardless()
         } else {
+            if yarn?.cat === cat { endYarn() }
             cat.panel.orderOut(nil)
         }
         rebuildMenu()
@@ -335,6 +428,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func screensChanged() {
+        endYarn()
         for cat in cats {
             guard let screen = screen(for: cat.state.position) else { continue }
             cat.surface = nil
@@ -345,6 +439,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func drag(_ cat: Cat, to position: CGPoint, finished: Bool) {
         guard let screen = screen(for: position) else { return }
+        if yarn != nil { endYarn() }
         cat.state.position = clampedAnchor(position, in: screen.visibleFrame)
         cat.state.action = finished ? .idle : .dragging
         cat.state.remaining = 2
@@ -399,57 +494,243 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    @objc private func suspendSession() {
+        sessionActive = false
+        lastTick = Date()
+    }
+
+    @objc private func resumeSession() {
+        sessionActive = true
+        lastTick = Date()
+    }
+
+    private func floor(for cat: Cat, screen: NSScreen) -> CGRect {
+        let visible = screen.visibleFrame
+        var result = CGRect(x: visible.minX + CGFloat(CatArtDirection.anchorX), y: visible.minY,
+                            width: max(0, visible.width - spriteSize.width), height: 0)
+        if useWindows, let ledge = ledges.first(where: { $0.id == cat.surface }),
+           ledge.rect.maxY <= visible.maxY - spriteSize.height {
+            let minX = max(visible.minX, ledge.rect.minX) + CGFloat(CatArtDirection.anchorX)
+            let maxX = min(visible.maxX, ledge.rect.maxX) - CGFloat(CatArtDirection.anchorX)
+            result = CGRect(x: minX, y: ledge.rect.maxY, width: max(0, maxX - minX), height: 0)
+        } else {
+            cat.surface = nil
+            var left = visible.minX
+            var right = visible.maxX
+            for candidate in NSScreen.screens where candidate !== screen {
+                let other = candidate.visibleFrame
+                guard abs(other.minY - visible.minY) < 1 else { continue }
+                if abs(other.maxX - left) < 1 { left = other.minX }
+                if abs(other.minX - right) < 1 { right = other.maxX }
+            }
+            result = CGRect(x: left + CGFloat(CatArtDirection.anchorX), y: visible.minY,
+                            width: max(0, right - left - spriteSize.width), height: 0)
+        }
+        return result
+    }
+
+    private func clearFloor(for cat: Cat, floor: CGRect, among cats: [Cat]) -> CGRect? {
+        availableFloor(for: cat.state.position, on: floor,
+                       avoiding: cats.filter { $0 !== cat }.map { $0.state.position })
+    }
+
+    private func endYarn() {
+        if let round = yarn {
+            round.cat.state.action = .standing
+            round.cat.state.remaining = 2
+            round.cat.forceStatic()
+            round.cat.display()
+        }
+        yarn = nil
+        yarnPanel?.orderOut(nil)
+        nextYarn = Double.random(in: 45...120)
+    }
+
+    private func startYarn(among active: [Cat]) {
+        for cat in active.shuffled() where ![CatAction.sleeping, .dragging].contains(cat.state.action) {
+            guard let screen = screen(for: cat.state.position) else { continue }
+            let base = floor(for: cat, screen: screen)
+            guard abs(cat.state.position.y - base.minY) < 1,
+                  let available = clearFloor(for: cat, floor: base, among: active) else { continue }
+            let hit = cat.view.sprites.playEvent
+            for right in [true, false].shuffled() {
+                let direction: CGFloat = right ? 1 : -1
+                let target = cat.state.position.x + 32 * direction
+                let contact = right ? hit.ballCenterRight : hit.ballCenterLeft
+                let ballX = target + contact.x - CGFloat(CatArtDirection.anchorX)
+                let end = ballX + 162 * direction
+                guard (available.minX...available.maxX).contains(target),
+                      (available.minX...available.maxX).contains(ballX),
+                      (available.minX...available.maxX).contains(end) else { continue }
+                let closerAwakeCat = active.contains {
+                    $0 !== cat && ![CatAction.sleeping, .dragging].contains($0.state.action) &&
+                        abs($0.state.position.y - cat.state.position.y) < 1 &&
+                        abs($0.state.position.x - ballX) < abs(cat.state.position.x - ballX)
+                }
+                guard !closerAwakeCat else { continue }
+                cat.state.action = .toying
+                cat.state.remaining = 60
+                cat.state.facingRight = right
+                let ballLimits = (base.minX - 60)...(base.maxX + 60)
+                yarn = YarnRound(cat: cat, game: YarnRoundState(floor: available, target: target,
+                                                                 ballX: ballX, strikes: Int.random(in: 1...3),
+                                                                 ballLimits: ballLimits))
+                return
+            }
+        }
+        nextYarn = Double.random(in: 45...120)
+    }
+
+    private func drawYarn(_ round: YarnRound) {
+        guard let panel = yarnPanel, let view = yarnView else { return }
+        view.index = round.game.ball.frame
+        view.needsDisplay = true
+        panel.setFrameOrigin(CGPoint(x: round.game.ball.x - 24,
+                                     y: round.game.floor.minY - 4 + round.game.ball.height))
+        if !panel.isVisible { panel.order(.below, relativeTo: round.cat.panel.windowNumber) }
+    }
+
     private func tick() {
         let now = Date()
-        let elapsed = max(0, min(0.1, now.timeIntervalSince(lastTick)))
+        let elapsed = max(0, now.timeIntervalSince(lastTick))
         lastTick = now
+        guard sessionActive, elapsed <= 0.5 else { return }
         refreshLedges()
         let active = activeCats
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if reduceMotion != reducedMotion {
+            reducedMotion = reduceMotion
+            rebuildMenu()
+        }
+        if reduceMotion {
+            if yarn != nil { endYarn() }
+            mouseChase.stop()
+            for cat in active where cat.state.action != .dragging {
+                switch cat.state.action {
+                case .resting, .sleeping: cat.state.action = .resting
+                case .idle, .sitting, .grooming: cat.state.action = .sitting
+                default: cat.state.action = .standing
+                }
+                cat.forceStatic()
+                cat.display()
+            }
+            return
+        }
+        let mouse = NSEvent.mouseLocation
+        if mouseEnabled { mouseChase.observe(mouse, elapsed: elapsed) }
+        mouseWakeTime = mouseChase.isActive ? mouseWakeTime + elapsed : 0
+        if yarnEnabled && yarn == nil {
+            nextYarn -= elapsed
+            if nextYarn <= 0 { startYarn(among: active) }
+        }
+        let chaser: Cat?
+        if yarn == nil, mouseEnabled, mouseChase.isActive, let mouseScreen = screen(for: mouse) {
+            let candidates = active.filter {
+                screen(for: $0.state.position) === mouseScreen &&
+                    ![CatAction.sleeping, .resting, .dragging].contains($0.state.action)
+            }
+            if let current = chasingCat, candidates.contains(where: { $0 === current }) {
+                chaser = current
+            } else {
+                chaser = candidates.min { abs($0.state.position.x - mouse.x) < abs($1.state.position.x - mouse.x) }
+            }
+            if chaser == nil && mouseWakeTime >= 0.6,
+               let sleeper = active.filter({
+                   screen(for: $0.state.position) === mouseScreen &&
+                       [.sleeping, .resting].contains($0.state.action)
+               }).min(by: { abs($0.state.position.x - mouse.x) < abs($1.state.position.x - mouse.x) }) {
+                sleeper.state.action = .standing
+                sleeper.state.remaining = 2
+            }
+        } else {
+            chaser = nil
+        }
+        chasingCat = chaser
         for cat in active {
             guard let screen = screen(for: cat.state.position) else { continue }
-            let visible = screen.visibleFrame
-            var floor = CGRect(x: visible.minX + CGFloat(CatArtDirection.anchorX), y: visible.minY,
-                               width: max(0, visible.width - spriteSize.width), height: 0)
-            if useWindows, let ledge = ledges.first(where: { $0.id == cat.surface }),
-               ledge.rect.maxY <= visible.maxY - spriteSize.height {
-                let minX = max(visible.minX, ledge.rect.minX) + CGFloat(CatArtDirection.anchorX)
-                let maxX = min(visible.maxX, ledge.rect.maxX) - CGFloat(CatArtDirection.anchorX)
-                floor = CGRect(x: minX, y: ledge.rect.maxY,
-                               width: max(0, maxX - minX), height: 0)
-            } else {
-                cat.surface = nil
+            var floor = floor(for: cat, screen: screen)
+            var target = mouse
+            if let round = yarn, round.cat === cat {
+                guard floor == round.game.floor || (floor.minY == round.game.floor.minY &&
+                    floor.minX <= round.game.floor.minX && floor.maxX >= round.game.floor.maxX) else {
+                    endYarn()
+                    continue
+                }
+                floor = round.game.floor
+                target.x = round.game.target
+                if round.game.stage == .approaching && cat.state.action == .standing {
+                    cat.state.facingRight = round.game.ball.x > cat.state.position.x
+                    cat.state.action = .playing
+                    cat.state.remaining = 60
+                    if var updated = yarn {
+                        let hit = cat.view.sprites.playEvent
+                        updated.game.beginStrike(catX: cat.state.position.x, facingRight: cat.state.facingRight,
+                                                 event: hit)
+                        yarn = updated
+                    }
+                }
+            } else if yarn != nil || (chaser != nil && chaser !== cat) {
+                if ![CatAction.sleeping, .resting, .dragging].contains(cat.state.action) {
+                    cat.state.action = .standing
+                    cat.state.remaining = 2
+                }
+            } else if chaser === cat {
+                if let available = clearFloor(for: cat, floor: floor, among: active) {
+                    floor = available
+                    target.x = min(max(mouse.x, floor.minX), floor.maxX)
+                    let (action, facing) = mouseChase.action(position: cat.state.position.x, target: target.x,
+                                                             facingRight: cat.state.facingRight, elapsed: elapsed)
+                    cat.state.action = action
+                    cat.state.remaining = 2
+                    cat.state.facingRight = facing
+                } else {
+                    cat.state.action = .standing
+                    cat.state.remaining = 2
+                }
+            } else if cat.state.action == .chasing || cat.state.action == .following {
+                cat.state.action = .standing
+                cat.state.remaining = 2
             }
-            let wasWalking = cat.state.action == .walking || cat.state.action == .running ||
-                cat.state.action == .jumping || cat.state.action == .chasing
-            let wasChasing = cat.state.action == .chasing
-            let oldFacing = cat.state.facingRight
-            let mouse = NSEvent.mouseLocation
             do {
-                try cat.advance(elapsed: elapsed, activity: activity, floor: floor, mouse: mouse,
-                                other: playmate(for: cat, among: active), choice: Int.random(in: 0..<1000),
-                                walkSpeed: walkSpeed, runSpeed: runSpeed)
+                let events = try cat.advance(elapsed: elapsed, activity: activity, floor: floor, mouse: target,
+                                             other: nil, choice: Int.random(in: 0..<100_000),
+                                             walkSpeed: walkSpeed, runSpeed: runSpeed)
+                if var round = yarn, round.cat === cat {
+                    try round.game.advance(events: events.events, elapsed: elapsed,
+                                           facingRight: cat.state.facingRight)
+                    if round.game.stage == .jumping && events.events.contains(where: {
+                        if case .completed(.land, _) = $0 { return true }
+                        return false
+                    }) {
+                        round.game.finishJump()
+                        cat.state.action = round.game.target == cat.state.position.x ? .standing : .toying
+                        cat.state.remaining = 60
+                        cat.selectAnimation(other: nil)
+                    }
+                    if round.game.stage == .rolling && !round.game.ball.isMoving {
+                        let jump = Bool.random()
+                        if round.game.prepareNextStrike(catX: cat.state.position.x,
+                                                        event: cat.view.sprites.playEvent, shouldJump: jump) {
+                            cat.state.action = jump ? .jumping : .toying
+                            cat.state.remaining = 60
+                            cat.state.facingRight = round.game.ball.x > cat.state.position.x
+                            if !jump && round.game.target == cat.state.position.x { cat.state.action = .standing }
+                            cat.selectAnimation(other: nil)
+                        } else {
+                            endYarn()
+                            cat.display()
+                            continue
+                        }
+                    }
+                    yarn = round
+                    drawYarn(round)
+                }
             } catch {
                 timer?.invalidate()
                 timer = nil
                 showError("Animation konnte nicht aktualisiert werden", detail: error.localizedDescription)
                 NSApp.terminate(nil)
                 return
-            }
-            let reachedEdge = oldFacing ? cat.state.position.x >= floor.maxX :
-                cat.state.position.x <= floor.minX
-            if wasWalking, cat.surface == nil, oldFacing != cat.state.facingRight, reachedEdge {
-                if let neighbor = NSScreen.screens.first(where: {
-                    $0 !== screen && screensAreAdjacent(screen.frame, $0.frame, movingRight: oldFacing)
-                }) {
-                    if wasChasing && (oldFacing ? mouse.x > floor.maxX : mouse.x < floor.minX) {
-                        cat.state.action = .chasing
-                    }
-                    cat.state.position.x = oldFacing
-                        ? neighbor.visibleFrame.minX + CGFloat(CatArtDirection.anchorX)
-                        : neighbor.visibleFrame.maxX - CGFloat(CatArtDirection.anchorX)
-                    cat.state.position.y = neighbor.visibleFrame.minY
-                    cat.state.facingRight = oldFacing
-                }
             }
             cat.display()
         }
